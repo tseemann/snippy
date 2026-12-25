@@ -29,7 +29,7 @@ core.txt : S1/snps.tab S2/snps.tab S3/snps.tab S4/snps.tab
 	$(SNIPPYCORE) --prefix core-mask --ref $(REF) --mask $(BED) S1 S2 S3 S4
 
 %/snps.tab : %/R1.fq %/R2.fq
-	$(SNIPPY) --force --ref $(REF) --outdir $(@D) --R1 $(word 1,$^) --R2 $(word 2,$^)
+	$(SNIPPY) --force --ref $(GBK) --outdir $(@D) --R1 $(word 1,$^) --R2 $(word 2,$^)
 
 %/R1.fq %/R2.fq : $(REF)
 	mkdir -p $(@D)
