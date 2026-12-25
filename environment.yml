@@ -3,15 +3,15 @@ channels:
   - bioconda
 dependencies:
   - perl >=5.18.0
-  - perl-bioperl >=1.7.2
+  - perl-bioperl-core >=1.7.2
   - bwa >=0.7.12
   - minimap2
-  - samtools
-  - bcftools
+  - samtools >=1.24
+  - bcftools >=1.24
   - bedtools
   - freebayes >=1.1
   - vcflib
-  - snpEff >=4.3
+  - snpEff >=4.3,<5
   - snp-sites
   - core-snp-filter
   - any2fasta
