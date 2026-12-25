@@ -35,7 +35,7 @@ core.txt : S1/snps.tab S2/snps.tab S3/snps.tab S4/snps.tab
 	mkdir -p $(@D)
 	$(WGSIM) -S $(shell echo $(@D) | sed 's/[^0-9]//g') \
 		 -h -r 0.005 -N 12000 -1 100 -2 100 -d 200 \
-		 $< $@ $(subst R1,R1,$@) > $(@D)/dwgsim.tab
+		 $< $*/R1.fq $*/R2.fq > $(@D)/dwgsim.tab
 
 %.fna : %.gbk
 	any2fasta -n -u $< > $@
