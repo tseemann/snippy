@@ -17,10 +17,9 @@ jobs:
         uses: actions/checkout@v5
 
       - name: Setup conda
-        uses: conda-incubator/setup-miniconda@v3
+        uses: conda-incubator/setup-miniconda@v4
         with:
           environment-file: environment.yml
- #          python-version: 3.11
           miniforge-version: latest
           channels: conda-forge,bioconda
           channel-priority: strict
