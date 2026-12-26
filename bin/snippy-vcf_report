@@ -48,8 +48,8 @@ while (<VCF>) {
   # [VCF] CHROM POS ID REF ALT QUAL FILTER INFO FORMAT unknown
   my($chr,$pos,undef,$refb,$alt,$qual,$filter,$info) = split m/\t/;
 
-  $info =~ m/DP=(\d+)/; my $DP = $1 || '?';
-  $info =~ m/TYPE=(\w+)/; my $TYPE = $1 || '?';
+  my $DP   = $info =~ m/DP=(\d+)/   ? $1 : '?';
+  my $TYPE = $info =~ m/TYPE=(\w+)/ ? $1 : '?';
 
   $count++;
   my $desc = "$chr:$pos $TYPE $refb=>$alt DP=$DP Q=$qual [$count]";
@@ -57,12 +57,16 @@ while (<VCF>) {
 
   my $echo = "\\n$DIVIDER\\n>$desc\\n";
   $echo = "<PRE>".$echo."</PRE>\\n" if $html;
+  $echo =~ s/'/'\\''/g;
 
-  my $cmd = "echo -e '$echo' && samtools tview -p '$chr:$begin' $opt $bam $ref";
+  my $cmd = "printf '%b' '$echo' && samtools tview -p \Q$chr:$begin\E $opt \Q$bam\E \Q$ref\E";
   print $cmdfile $cmd,"\n";
 }
+close VCF;
+$cmdfile->flush();
 
-my $cmd = "parallel -j $cpus -k -a ".$cmdfile->filename;
+my $cmdfile_name = $cmdfile->filename;
+my $cmd = "parallel -j $cpus -k -a \Q$cmdfile_name\E";
 print STDERR "Running: $cmd\n";
 system($cmd)==0 or die "Could not run: $cmd";
 
@@ -104,7 +108,7 @@ sub setOptions {
 
 sub usage {
   select STDERR;
-  print "SYNOPSIS\n  Convert a VCF (haploid) into TSV with column breakdown\n";
+  print "SYNOPSIS\n  Generate a visual alignment report for each variant in a VCF\n";
   print "USAGE\n";
   print "  $EXE [options] --auto > snps.txt  # from a snippy folder\n";
   print "  $EXE [options] --vcf snps.vcf --bam aln.bam --ref ref.fa > snps.txt\n";

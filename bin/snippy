@@ -87,9 +87,7 @@ sub parse_version {
   open my $VER, '-|', $cmd.' 2>&1' or err("Could not open pipe to '$cmd'");
   my $blob = join '', <$VER>;
   err("Could not read output of '$cmd'") unless $blob;
-  #msg("parse=[$blob]");
-  $blob =~ $re;
-  my $ver = defined $1 ? $1 : 0;
+  my $ver = ($blob =~ $re) ? $1 : 0;
   err("Need $cmd >= $min but you have $ver - please upgrade it.")
     if version->parse("v$ver") < version->parse("v$min");
   msg("Checking version: $cmd is >= $min - ok, have $ver");
@@ -97,9 +95,9 @@ sub parse_version {
 }
 parse_version( 'samtools --version',   '1.7', qr/samtools\s(\d+\.\d+)/ms );
 parse_version( 'bcftools --version',   '1.7', qr/bcftools\s(\d+\.\d+)/ms );
-parse_version( 'freebayes --version',  '1.1', qr/\sv(\d+\.\d+.\d+)/ms    );
+parse_version( 'freebayes --version',  '1.1', qr/\sv(\d+\.\d+\.\d+)/ms   );
 parse_version( 'snpEff -version',      '4.3', qr/(\d+\.\d+)/ms           );
-parse_version( 'bwa',               '0.7.12', qr/Version:\s+(\d+.\d+\.\d+)/ms );
+parse_version( 'bwa',               '0.7.12', qr/Version:\s+(\d+\.\d+\.\d+)/ms );
 
 # quit now if --check was provided
 if ($check) {
@@ -119,20 +117,31 @@ msg("Using reference: $reference");
 my $ref_fmt = guess_format($reference) or err("Could not guess format '$reference'");
 msg("Treating reference as '$ref_fmt' format.");
 
-$targets && !-r $targets and err("Could not read BED file --targets '$targets'");
+if ($targets) {
+  -r $targets or err("Could not read BED file --targets '$targets'");
+  $targets = abs_path($targets);
+}
 
 $cpus > 0 or err("Invalid --cpus $cpus");
 msg("Will use $cpus CPU cores.");
 
-($pe1 or $pe2 or $se or $peil or $ctgs or $bam) 
-  or err("No read files specified. Use --R1/--R2 or --se or --peil or --ctgs or --bam");
-
-($pe1 && $pe2) xor $se xor $peil xor $ctgs xor $bam
-  or err("Can not mix read file types. Either (1) --R1 (2) --se (3) --peil (4) --ctgs (5) --bam");
+my $n_inputs = 0;
+$n_inputs++ if $pe1 || $pe2;
+$n_inputs++ if $se;
+$n_inputs++ if $peil;
+$n_inputs++ if $ctgs;
+$n_inputs++ if $bam;
+$n_inputs == 0
+  and err("No read files specified. Use --R1/--R2 or --se or --peil or --ctgs or --bam");
+$n_inputs > 1
+  and err("Can not mix read file types. Either (1) --R1/--R2 (2) --se (3) --peil (4) --ctgs (5) --bam");
+($pe1 xor $pe2)
+  and err("Both --R1 and --R2 must be specified for paired-end reads");
 
 ($subsample > 0 && $subsample <= 1) or err("Option --subsample $subsample must be between 0 and 1");
 
-$maxsoft >= 0 or err("--maxsoft must be a positive integer");
+$maxsoft >= 0 or err("--maxsoft must be a non-negative integer");
+$mincov >= 0 or err("--mincov must be >= 0");
 
 my @reads;
 if ($bam) {
@@ -241,13 +250,20 @@ msg("Wrote $nfeat features to ref.gff");
 if ($ctgs) {
   # ideally we would use paftools.js or nucmer here instead
   msg("Shredding $reads[0] into pseudo-reads");
-  my $FAKE_READ_COV = 2 * $mincov; # https://github.com/tseemann/snippy/issues/253
+  my $FAKE_READ_COV = 2 * ($mincov || 10); # https://github.com/tseemann/snippy/issues/253
   # we halve the coverage as we will take 2 reads for each stride (fwd + rev)
   my $stride = $FAKE_READ_LEN / (0.5 * $FAKE_READ_COV);
   my $counter=0;
   my $out_fn = "fake_reads.fq";
-  open my $out, '>', $out_fn;
-  my $in = Bio::SeqIO->new(-file=>$reads[0], -format=>'fasta');
+  open my $out, '>', $out_fn or err("Could not write $out_fn: $!");
+  my ($in, $ctg_fh);
+  if ($reads[0] =~ m/\.gz$/i) {
+    open $ctg_fh, '-|', 'gzip', '-dc', $reads[0] or err("Could not decompress $reads[0]: $!");
+    $in = Bio::SeqIO->new(-fh=>$ctg_fh, -format=>'fasta');
+  }
+  else {
+    $in = Bio::SeqIO->new(-file=>$reads[0], -format=>'fasta');
+  }
   while (my $seq = $in->next_seq) {
     my @dna = ( uc($seq->seq), uc($seq->revcom->seq) );
     my $L = $seq->length;
@@ -266,6 +282,7 @@ if ($ctgs) {
       }
     }
   }
+  close $ctg_fh if $ctg_fh;
   close $out;
   msg("Wrote $counter fake ${FAKE_READ_LEN}bp reads (${FAKE_READ_COV}x, stride ${stride}bp) to $out_fn");
   @reads = ($out_fn);
@@ -274,8 +291,9 @@ if ($ctgs) {
 elsif ($subsample < 1) {
   msg("Sub-sampling reads at rate $subsample");
   my @ssreads;
+  my $ss_idx = 0;
   for my $r (@reads) {
-    my $ssr = 'subsampled.'.basename($r, ".gz");
+    my $ssr = sprintf('subsampled.%d.%s', ++$ss_idx, basename($r, ".gz"));
     push @pre_cmd, "seqtk sample \Q$r\E $subsample > \Q$ssr\E";
     push @post_cmd, "rm -f \Q$ssr\E";
     push @ssreads, $ssr;
@@ -333,7 +351,7 @@ $bwaopt .= ' -p' if $peil;
 $fbopt = "-p 2 -P 0 -C 2 -F 0.05 --min-coverage $mincov".
          " --min-repeat-entropy 1.0 -q $basequal -m $mapqual --strict-vcf ".
          " $fbopt";  # append --fbopt from command line to override previous
-$fbopt .= sprintf " --targets '%s'", abs_path($targets) if $targets;
+$fbopt .= " --targets \Q$targets\E" if $targets;
 
 # rules to extract good SNPs from the above freebayes
 # can't use AF here as freebayes only uses 0, 0.5, 1
@@ -377,7 +395,7 @@ my @cmd = (
   ( $nfeat > 0 ? "snpEff build -c $refdir/snpeff.config -dataDir . -gff3 ref" 
                : () ),
   # make BAM
-  ($bam ? "samtools view -h -O SAM \Q$bam\E" : "bwa mem $bwaopt -t $cpus $refdir/ref.fa @reads")
+  ($bam ? "samtools view -h -O SAM \Q$bam\E" : "bwa mem $bwaopt -t $cpus $refdir/ref.fa ".join(' ', map { "\Q$_\E" } @reads))
     ." | samclip --max $maxsoft --ref $refdir/ref.fa.fai"
     ." | samtools sort -n $sortopt"
     ." | samtools fixmate -m $sort_cpus - -"
@@ -411,11 +429,13 @@ my @cmd = (
 
 if ($unmapped) {
   my $qcpus = min(3, $cpus);
-  push @cmd, "samtools fastq -f 12 -v 20 --threads $qcpus -c 5 -N"
+  push @cmd, "samtools view -u -f 4 $prefix.bam"
+            ." | samtools sort -n $sortopt"
+            ." | samtools fastq -v 20 --threads $qcpus -c 5 -N"
             ." -s $prefix.unmapped_SE.fq.gz"
             ." -0 $prefix.unmapped_R0.fq.gz"
             ." -1 $prefix.unmapped_R1.fq.gz -2 $prefix.unmapped_R2.fq.gz"
-            ." $prefix.bam"
+            ." -";
 }
 
 if ($report) {
@@ -493,8 +513,10 @@ close $depth_fh;
 # QUAL issue: https://github.com/tseemann/snippy/issues/228
 
 my $het_bp = 0;
+my $het_filter = qq{GT="het" || QUAL<$minqual};
+$het_filter .= qq{ || (FMT/AO)/(FMT/DP)<$minfrac} if $minfrac > 0;
 open my $het_fh, '-|',
-  qq{bcftools query -i 'GT="het" || QUAL<$minqual' -f '%CHROM\\t%POS\\t%REF\\n' $prefix.raw.vcf};
+  qq{bcftools query -i '$het_filter' -f '%CHROM\\t%POS\\t%REF\\n' $prefix.raw.vcf};
 while (<$het_fh>) {
   chomp;
   my($chr,$pos,$ref) = split m/\t/;
@@ -502,6 +524,7 @@ while (<$het_fh>) {
   substr $masked{$chr}, $pos-1, $L, ($HET_SYM)x$L;
   $het_bp += $L;
 }
+close $het_fh;
 msg("Marked $het_bp heterozygous sites with '$HET_SYM'");
 
 save_fasta_hash($afa_fn, \%masked);
@@ -540,13 +563,18 @@ while (<TAB>) {
   my @col = split m/\t/;
   my($chr,$pos,$type,$ref,$alt,@evid) = @col;
   my $header = $pos !~ m/^\d+$/;
-  print CSV join(',', map { m/,/ ? qq{"$_"} : $_ } @col),"\n";
+  print CSV join(',', map {
+    if (m/[,"\r\n]/) { (my $v = $_) =~ s/"/""/g; qq{"$v"} } else { $_ }
+  } @col), "\n";
   my $TD = $header ? "TH" : "TD";
-  print HTML "<TR>\n", map { "<$TD>$_\n" } @col;
+  print HTML "<TR>\n", (map {
+    (my $v = $_) =~ s/&/&amp;/g; $v =~ s/</&lt;/g; $v =~ s/>/&gt;/g; "<$TD>$v</$TD>\n"
+  } @col), "</TR>\n";
   next if $header;
-  print BED join("\t", $chr, $pos-1, $pos),"\n";
-  print GFF join("\t", $chr, "$EXE:$VERSION", 'variation', $pos, $pos, 
-                       '.', '.', 0, "note=$type $ref=>$alt @evid"),"\n";
+  my $end = $pos - 1 + length($ref);
+  print BED join("\t", $chr, $pos-1, $end),"\n";
+  print GFF join("\t", $chr, "$EXE:$VERSION", 'variation', $pos, $end, 
+                       '.', '.', '.', "note=$type $ref=>$alt @evid"),"\n";
   $txt{"Variant-".uc($type)}++;
   $num_var++;
 }
@@ -577,9 +605,9 @@ if ($cleanup) {
   push @delme, ("$prefix.bam", "$prefix.bam.bai", "$prefix.raw.vcf");
   push @delme, glob("$prefix.*.tbi");
   push @delme, glob("$prefix.*.csi");
-  push @delme, glob("$prefix.*.gz");
+  push @delme, glob("$prefix.*vcf.gz");
   push @delme, glob("$prefix.consensus*.fa");
-  push @delme, "ref.fa"; # symlink
+  push @delme, ("ref.fa", "ref.fa.fai"); # symlinks
   for my $file (@delme) {
     msg("Deleting: $file");
     unlink $file;
@@ -781,7 +809,7 @@ sub usage {
   foreach (@Options) {
     if (ref) {
       my $def = defined($_->{DEFAULT}) ? " (default '$_->{DEFAULT}')" : "";
-      $def = ($def ? ' (default OFF)' : '(default ON)') if $_->{OPT} =~ m/!$/;
+      $def = ($_->{DEFAULT} ? ' (default ON)' : ' (default OFF)') if $_->{OPT} =~ m/!$/;
       my $opt = $_->{OPT};
       $opt =~ s/\|.*(?=\=)//;  # hide 'alternative' legacy names
       $opt =~ s/!$//;      # bool

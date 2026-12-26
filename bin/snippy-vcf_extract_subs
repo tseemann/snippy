@@ -32,6 +32,8 @@ my %keep_format = (map { $_ => 1 } @keep_format);
 
 my @hdr;
 my @vcf;
+my %chrom_order;
+my $chrom_idx = 0;
 
 while (<ARGV>) {
   if (m/^#/) {
@@ -39,6 +41,10 @@ while (<ARGV>) {
     if (m/^##fileformat=/) {
       push @hdr, $_;
       push @hdr, qq{##snippy="@CMDLINE"\n};
+      next;
+    }
+    elsif (m/^##contig=<ID=([^,>]+)/) {
+      $chrom_order{$1} = ++$chrom_idx unless exists $chrom_order{$1};
     }
     elsif (m/^##INFO=<ID=(\w+)/) {
       next unless $keep_info{$1};
@@ -47,7 +53,7 @@ while (<ARGV>) {
       next unless $keep_format{$1};
     }
     elsif (m/^#CHROM/) {
-      push @hdr, qq{##INFO=<ID=OLDVAR,Number=R,Type=String,Description="Original REF,ALT before decomposition">\n};
+      push @hdr, qq{##INFO=<ID=OLDVAR,Number=.,Type=String,Description="Original TYPE,POS,REF,ALT before decomposition">\n};
     }
     push @hdr, $_;
   }
@@ -55,6 +61,7 @@ while (<ARGV>) {
     chomp;
     # CHROM POS ID REF ALT QUAL FILTER INFO FORMAT SAMPLE1 [SAMPLE2] ...
     my($chrom,$pos,$id,$ref,$alt,$qual,$filter,$info,$format,@sample) = split m/\t/;
+    $chrom_order{$chrom} = ++$chrom_idx unless exists $chrom_order{$chrom};
 
     die "This script only works with single sample VCF files" if @sample > 1;
     
@@ -62,22 +69,24 @@ while (<ARGV>) {
     my $ftag = decode_format($format, $sample[0]); # assume only 1 sample
   
     # only want substitutions
-    my $type = $itag->{TYPE};
+    my $type = $itag->{TYPE} // '';
     next if $type =~ m/ins|del/i;
       
     # filter out heterozygous sites
     if ($haploid) {
       !exists $ftag->{GT} and die "No GT tag found in $format $sample[0]";
-      next if $ftag->{GT} =~ m/0/ and $ftag->{GT} =~ /1/; # het
-      $ftag->{GT} = substr($ftag->{GT}, -1, 1);
+      my @alleles = split m{[\/|]}, $ftag->{GT};
+      my %uniq_a = map { $_ => 1 } @alleles;
+      next if keys %uniq_a > 1; # het (e.g. 0/1, 1/2, 0|2)
+      $ftag->{GT} = $alleles[0];
     }
 
     $filter = $set_filter if $set_filter;  # eg. "PASS"
     
     ($format,$sample[0]) = recode_format($ftag, @keep_format);
 
-    if ($type eq 'complex' or $type eq 'mnp') {
-      my $L = min( length($ref), length($alt) );
+    if ($type eq 'mnp' or ($type eq 'complex' and length($ref) == length($alt))) {
+      my $L = length($ref);
       $itag->{OLDVAR} = "$type,$pos,$ref,$alt";
       $itag->{TYPE} = 'snp';
       $info = recode_info($itag, @keep_info, 'OLDVAR');
@@ -89,6 +98,10 @@ while (<ARGV>) {
         }
       }
     }
+    elsif ($type eq 'complex') {
+      # unequal-length complex variant contains an indel; skip to avoid spurious shifted SNPs
+      next;
+    }
     elsif ($type eq 'snp') {
       $info = recode_info($itag, @keep_info);
       push @vcf, [ $chrom,$pos,$id,$ref,$alt,$qual,$filter,$info,$format,@sample ];
@@ -99,8 +112,8 @@ while (<ARGV>) {
   }
 }
 
-# sort VCF as coordinates can overlap when decompsing key = chr(ALPHA),pos(NUMERIC)
-@vcf = sort { $a->[0] cmp $b->[0] || $a->[1] <=> $b->[1] } @vcf;
+# sort VCF preserving header contig order, then numeric position
+@vcf = sort { $chrom_order{$a->[0]} <=> $chrom_order{$b->[0]} || $a->[1] <=> $b->[1] } @vcf;
 
 # output VCF
 print @hdr;
@@ -113,8 +126,9 @@ for my $row (@vcf) {
 sub recode_format {
   my($kv, @keep) = @_;
   @keep = keys %$kv unless @keep;
-  my $format = join(':', @keep);
-  my $sample = join(':', map { $kv->{$_} } @keep);
+  my @present = grep { defined $kv->{$_} } @keep;
+  my $format = join(':', @present);
+  my $sample = join(':', map { $kv->{$_} } @present);
   return ($format, $sample);
 }
 
@@ -150,7 +164,7 @@ sub decode_info {
   my($info) = @_;
   my $kv;
   for my $pair (split m{;}, $info) {
-    my($k,$v) = split m{=}, $pair;
+    my($k,$v) = split m{=}, $pair, 2;
     $kv->{$k} = $v;
   }
   return $kv;

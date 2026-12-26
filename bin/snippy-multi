@@ -21,10 +21,10 @@ my $tabfn = shift @ARGV;
 my @cmd;
 my %seen;
 msg("Reading: $tabfn");
-open my $tabfh, '<', $tabfn;
+open my $tabfh, '<', $tabfn or err("Could not open $tabfn: $!");
 while (<$tabfh>) {
-  next if m/^\s*#/;
-  chomp;
+  s/\r?\n$//;
+  next if m/^\s*$/ || m/^\s*#/;
   my($id, $r1, $r2) = split m/\t/;
   $id or err("Bad ID: $_");
   $id =~ s/[\s'"]+/_/g;
@@ -33,13 +33,13 @@ while (<$tabfh>) {
   $r1 or err("[$id] missing read/contig data: $_");
   -r $r1 or err("[$id] unreadable file '$r1'");
   $r1 = abs_path($r1);
-  if (defined $r2) {
+  if (defined $r2 && length $r2) {
     -r $r2 or err("[$id] unreadable file '$r2'");
     $r2 = abs_path($r2);
     push @cmd, "$snippy --R1 '$r1' --R2 '$r2'";
   }
   else {
-    if ($r1 =~ m/a(.gz)?$/) {
+    if ($r1 =~ m/\.(?:fa|fasta|fna|fsa|fas)(?:\.gz)?$/i) {
       push @cmd, "$snippy --ctgs '$r1'";
     }
     else {
@@ -48,13 +48,20 @@ while (<$tabfh>) {
   }
   $seen{$id}++;
 }
+close $tabfh;
 
 my @id = sort keys %seen;
+@id or err("No isolates found in $tabfn");
+my $extra = join(' ', map {
+  if (m/^[A-Za-z0-9_\-\.\/=:,+]+$/) { $_ }
+  else { (my $a = $_) =~ s/'/'\\''/g; "'$a'" }
+} @ARGV);
+my $suffix = length($extra) ? " $extra" : "";
 msg("Generating output commands for", 0+@id, "isolates");
 for my $cmd (@cmd) {
-  print "$cmd @ARGV\n";
+  print "$cmd$suffix\n";
 }
-print "snippy-core --ref '$id[0]/ref.fa' @id\n";
+print "snippy-core --ref '$id[0]/ref.fa' ", join(' ', map { "'$_'" } @id), "\n";
 msg("Done.");
 
 #----------------------------------------------------------------------

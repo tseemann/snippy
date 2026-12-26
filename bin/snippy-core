@@ -31,6 +31,14 @@ sub uniq {
   return grep { !$seen{$_}++ } @_;
 }
 
+sub count_char {
+  my($str, $ch) = @_;
+  my $n = 0;
+  my $pos = -1;
+  $n++ while ($pos = index($str, $ch, $pos + 1)) >= 0;
+  return $n;
+}
+
 # https://github.com/tseemann/snippy/issues/241
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
@@ -69,14 +77,15 @@ if ($check) {
 $fasta or err("Please provide --ref FASTA/GENBANK");
 -r $fasta or err("Can't open --ref $fasta");
 
-err("Can't read --bed $bed") if $bed and $bed ne 'auto' and ! -f $bed;
+err("Can't read --mask $bed") if $bed and $bed ne 'auto' and ! -f $bed;
 
 length($gap_char)==1 or err("--gap-char must be a single character");
 #length($pad_char)==1 or err("--pad-char must be a single character");
 length($mask_char)==1 or err("--mask-char must be a single character");
 
-$in_prefix or err("Please provide --in-prefix");
-$out_prefix or err("Please provide --out-prefix");
+$in_prefix or err("Please provide --inprefix");
+$out_prefix or err("Please provide --prefix");
+@ARGV or err("Please provide at least one Snippy output folder");
 
 $noref and wrn("$EXE $VERSION does not support the --noref option; ignoring.");
 $aformat and wrn("$EXE $VERSION does not support the --aformat option; using 'fasta'");
@@ -116,7 +125,6 @@ if ($bed) {
     system("minimap2 -D -P -w19 -m200 '$fasta' '$fasta'"
            ." | cut -f 1,3,4"
            ." | sort -k1,1 -k2,2n"
-           ." | bedtools slop -i stdin -g '$fasta.fai' -r 1 -l 0"   # PAF to BED
            ." | bedtools merge -i stdin"
            ." > $bed 2> /dev/null")
            ==0 or err("Could not run minimap2/bedtools");
@@ -127,16 +135,19 @@ if ($bed) {
   open my $BED, '<', $bed;
   while (<$BED>) {
     chomp;
-    next if m/^\s*$/; # skip blank lines
+    next if m/^\s*$/ || m/^\s*#/ || m/^(?:track|browser)\b/; # skip blank/comment/header lines
     my @bed = split m/\t/;
     err("BED [@bed] needs at least 3 columns: CHR BEGIN END") if @bed < 3;
     err("BED [@bed] has CHR that is not in the reference") if not exists $chrom->{$bed[0]};
+    err("BED [@bed] has invalid coordinates") if $bed[1] !~ m/^\d+$/ || $bed[2] !~ m/^\d+$/;
     err("BED [@bed] has BEGIN > END which is invalid") if $bed[1] > $bed[2];
+    my $clen = length($chrom->{$bed[0]});
+    err("BED [@bed] has END ($bed[2]) > chromosome length ($clen)") if $bed[2] > $clen;
+    next if $bed[1] == $bed[2]; # empty 0-length interval
     $bed[1]++;  # put into regular coordinates
     push @mask, [ @bed ];
     for my $pos ($bed[1] .. $bed[2]) {
-      $mask{$bed[0]}{$pos}++;
-      $masked_bp++;
+      $masked_bp++ unless $mask{$bed[0]}{$pos}++;
     }
   }
   close $BED;
@@ -150,11 +161,10 @@ msg("Will mask $masked_regions regions totalling $masked_bp bp ~ ".sprintf("%.2f
 sub guess_prefix {
   my($dir) = @_;
   my $ext = "aligned.fa";
-  for my $try ("$dir/$in_prefix.$ext", <$dir/*.$ext>) {
+  for my $try ("$dir/$in_prefix.$ext", glob("\Q$dir\E/*.$ext")) {
     #msg("Checking if file exists: $try");
     if (-r $try) {
-      $try =~ m"^\Q$dir\E/(.*?).$ext";
-      return $1;
+      $try =~ m"^\Q$dir\E/(.*)\.\Q$ext\E$" and return $1;
     }
   }
   return;
@@ -171,6 +181,7 @@ for my $dir (@ARGV) {
   my $afa = "$dir/$ipx.aligned.fa";
   -r $afa or err("Could not read AFA '$afa'");
   my $id = basename($dir); # strip any path info #217
+  exists $seq{$id} and err("Duplicate isolate ID '$id' (from '$dir'). Folder names must be unique and not 'Reference'.");
   push @id, $id;
   
   msg("$id: loading snippy alignment from $afa") if $debug;
@@ -180,8 +191,12 @@ for my $dir (@ARGV) {
   for my $label (keys %{ $seq{$id} }) {
     exists($chrom->{$label}) or err("$afa has entry '$label' but $infasta doesn't.");
   }
+  for my $label (@$chrom_list) {
+    exists($seq{$id}{$label}) or err("$afa is missing reference entry '$label'.");
+    length($seq{$id}{$label}) == length($chrom->{$label})
+      or err("$afa entry '$label' length mismatch with $infasta.");
+  }
 
-  my $unal = sum( map { $seq{$id}{$_} =~ tr/-/-/ } @$chrom_list );
   my $nhet = sum( map { $seq{$id}{$_} =~ tr/n/n/ } @$chrom_list );
   my($ndel,$nins,$nsnp) = (0,0,0);
   
@@ -211,7 +226,7 @@ for my $dir (@ARGV) {
       if ($r ne $a) {
         if ($r ne $gap_char) {
           $var{$chr}{$pos+$i}{$id} = $a;  # ALT is [ATGC-]
-          $a eq '-' ? $ndel++ : $nsnp++;
+          $a eq $gap_char ? $ndel++ : $nsnp++;
         }
         else {
           $nins++;
@@ -266,22 +281,31 @@ for my $chr (@$chrom_list) {
     my %ALT;
 
     # check ALL samples not just 'var' ones, as might be absent, so not core
+    # patch all samples first so core.full.aln and core.txt are order-independent
+    my $is_core = 1;
     for my $id (@id) {
       # check if this site has sample support ie. not -,N,n etc
       my $ac = substr( $seq{$id}{$chr}, $pos-1, 1 );
       $ac or err("Could not extract base $chr:".($pos-1)." for isolate $id");
-      next POS unless $ac =~ m/[AGTC]/i;
+      if ($ac !~ m/[AGTC]/i) {
+        $is_core = 0;
+        next;
+      }
       # get ALT
       my $alt = $var{$chr}{$pos}{$id};
       next unless $alt; # no variant here
       #err("Bad ALT=$alt") unless $alt =~ m/[AGTC-]/;
       #err("Long ALT=$alt") if length($alt) > 1;
       # patch in ALT
-      substr($seq{$id}{$chr}, $pos-1, 1) = lc($alt); # could be '-'
-      # if insertion, we don't put in core
-      next POS unless $alt =~ m/[AGTC]/i;
+      substr($seq{$id}{$chr}, $pos-1, 1) = lc($alt); # could be $gap_char
+      # if deletion, we don't put in core
+      if ($alt !~ m/[AGTC]/i) {
+        $is_core = 0;
+        next;
+      }
       $ALT{$id} = $alt;
     }
+    next POS unless $is_core && %ALT;
     my @GT = sort { $a cmp $b } uniq values %ALT;
     my %GT_of = map { ($GT[$_-1] => $_) } (1 .. @GT);
     $GT_of{$r} = 0;
@@ -315,7 +339,7 @@ if (@mask) {
 my $full_aln = "$out_prefix.full.aln";
 msg("Generating $full_aln");
 my %out;
-for my $id ('Reference', @id) {
+for my $id (@id) {
   $out{$id} = join '', map { $seq{$id}{$_} } @$chrom_list;
 }
 save_fasta_hash($full_aln, \%out);
@@ -328,10 +352,10 @@ for my $id (@id) {
    $id,
    length($out{$id}),
    $out{$id} =~ tr/[AGCTagct]/[AGCTagct]/,
-   $out{$id} =~ tr/-/-/,
+   count_char($out{$id}, $gap_char),
    $out{$id} =~ tr/[agct]/[agct]/,
    $out{$id} =~ tr/n/n/,
-   $out{$id} =~ tr/X/X/,
+   count_char($out{$id}, $mask_char),
    $out{$id} =~ tr/N/N/,
  ];
 }

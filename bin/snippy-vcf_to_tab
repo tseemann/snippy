@@ -44,6 +44,7 @@ my $nseq = scalar keys %seq;
 print STDERR "Loaded $nseq sequences.\n";
 
 my %feat;
+my %feat_by_id;
 my %olap;
 my $nfeat=0;
 
@@ -51,10 +52,14 @@ if ($gff) {
   print STDERR "Loading features: $gff\n";
   my $in = Bio::Tools::GFF->new(-file=>$gff, -gff_version=>3);
   while (my $f = $in->next_feature) {
-    $f->attach_seq( $seq{ $f->seq_id } );
+    $f->attach_seq( $seq{ $f->seq_id } ) if exists $seq{ $f->seq_id };
     $feat{++$nfeat} = $f;
+    if ($f->has_tag('ID')) {
+      my ($fid) = $f->get_tag_values('ID');
+      $feat_by_id{$fid} = $nfeat;
+    }
     for my $pos ($f->start .. $f->end) {
-      $olap{$f->seq_id}->[$pos] = $nfeat;  # FIXME: should be splice ?
+      push @{ $olap{$f->seq_id}->[$pos] }, $nfeat;
     }
   }
 }
@@ -78,9 +83,36 @@ while (<VCF>) {
 
   my %anno = (map { ($_ => '') } @ANNO);
   
-  my $aff = '';
-  # FIXME - need to do span on MNP or COMPLEX
-  my $aff_featid = $olap{ $chr }[ $pos ]; # does this overlap a feature?
+  # Check full span of REF (handles MNP, COMPLEX, DEL overlapping a feature)
+  my @cand_ids;
+  my %seen_cand;
+  for my $p ($pos .. $pos + length($ref_base) - 1) {
+    if (my $ids = $olap{$chr}[$p]) {
+      for my $id (@$ids) {
+        push @cand_ids, $id unless $seen_cand{$id}++;
+      }
+    }
+  }
+
+  # Parse first snpEff ANN entry (if present) and match it to the overlapping GFF feature
+  my @eff;
+  if ($tag->{ANN}) {
+    my ($first_ann) = split m/,/, $tag->{ANN}, 2;
+    @eff = split m/\|/, $first_ann;
+  }
+
+  my $aff_featid;
+  if (@cand_ids) {
+    # Prefer the overlapping feature matching snpEff Feature_ID ($eff[6]) or Gene_ID ($eff[4])
+    for my $ann_id ($eff[6], $eff[4]) {
+      if (defined $ann_id && exists $feat_by_id{$ann_id} && $seen_cand{$feat_by_id{$ann_id}}) {
+        $aff_featid = $feat_by_id{$ann_id};
+        last;
+      }
+    }
+    $aff_featid ||= $cand_ids[0];
+  }
+
   if ($aff_featid) {
     my $f = $feat{$aff_featid};
     $anno{FTYPE} = $f->primary_tag;
@@ -95,8 +127,7 @@ while (<VCF>) {
     # 'Allele | Annotation | Annotation_Impact | Gene_Name | Gene_ID | Feature_Type | Feature_ID  | Transcript_BioType | Rank 
     #   9        10       11                       12                     13                   14         15
     # | HGVS.c | HGVS.p | cDNA.pos / cDNA.length | CDS.pos / CDS.length | AA.pos / AA.length | Distance | ERRORS / WARNINGS / INFO'
-    if ($tag->{ANN}) {
-      my @eff = split m/\|/, $tag->{ANN};
+    if (@eff) {
       $anno{NT_POS} = $eff[11];
       $anno{AA_POS} = $eff[13];
       # print STDERR Dumper($tag) if !defined $eff[1] or !defined $eff[10] or !defined $eff[1];
@@ -129,7 +160,7 @@ sub vcf_tags_to_hash {
   my @pairs = split m/;/, $s;
   my %tag;
   for my $p (@pairs) {
-    my @x = split m/=/, $p;
+    my @x = split m/=/, $p, 2;
     $tag{$x[0]} = $x[1];  # will be =>undef for bareword tags eg. INDEL;
   }
   return \%tag;
