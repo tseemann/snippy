@@ -50,7 +50,7 @@ my(@Options, $quiet, $check, $force, $outdir, $prefix,
              $bam, $pe1, $pe2, $se, $peil, $ctgs, $unmapped, $subsample,
              $report, $mapqual, $basequal, $maxsoft, $minqual,
              $mincov, $minfrac, $rgid, $bwaopt, $fbopt, $targets,
-             $cleanup);
+             $cleanup, $all_files);
 setOptions();
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
@@ -600,6 +600,17 @@ close TXT;
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
 # clean up
 
+unless ($all_files) {
+  my @extra = map { "$prefix$_" }
+    qw(.csv .vcf.gz .vcf.gz.csi .html .gff .bed .consensus.fa .consensus.subs.fa .filt.vcf);
+  for my $file (@extra) {
+    if (-e $file) {
+      msg("Deleting: $file");
+      unlink $file;
+    }
+  }
+}
+
 if ($cleanup) {
   my @delme = map { "$refdir/ref.fa$_" } qw(.fai .amb .ann .bwt .pac .sa);
   push @delme, ("$prefix.bam", "$prefix.bam.bai", "$prefix.raw.vcf");
@@ -609,6 +620,7 @@ if ($cleanup) {
   push @delme, glob("$prefix.consensus*.fa");
   push @delme, ("ref.fa", "ref.fa.fai"); # symlinks
   for my $file (@delme) {
+    next unless -e $file || -l $file;
     msg("Deleting: $file");
     unlink $file;
   }
@@ -766,6 +778,7 @@ sub setOptions {
     {OPT=>"prefix=s",  VAR=>\$prefix, DEFAULT=>'snps',  DESC=>"Prefix for output files"},
     {OPT=>"report!",  VAR=>\$report, DEFAULT=>0,  DESC=>"Produce report with visual alignment per variant"},
     {OPT=>"cleanup!",  VAR=>\$cleanup, DEFAULT=>0,  DESC=>"Remove most files not needed for snippy-core (inc. BAMs!)"},
+    {OPT=>"all-files!", VAR=>\$all_files, DEFAULT=>0, DESC=>"Keep extra output files (.csv .html .gff .bed .consensus*.fa .filt.vcf .vcf.gz .vcf.gz.csi)"},
     {OPT=>"rgid=s", VAR=>\$rgid, DEFAULT=>'',  DESC=>"Use this \@RG ID: in the BAM header"},
     {OPT=>"unmapped!",  VAR=>\$unmapped, DEFAULT=>0,  DESC=>"Keep unmapped reads in BAM and write FASTQ"},
     'PARAMETERS',
