@@ -9,7 +9,7 @@ Rapid haploid variant calling and core genome alignment
 
 ## Synopsis
 
-<img src="snippy-logo.png" alt="Snippy logo" width="256" align="right" />
+<img src="snippy-logo.png" alt="Snippy logo" width="8em" align="right" />
 
 Snippy finds SNPs between a haploid reference genome and your NGS sequence
 reads.  It will find both substitutions (snps) and insertions/deletions
