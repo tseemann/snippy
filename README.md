@@ -45,7 +45,7 @@ Loaded 4 SNP tables.
 Found 2814 core SNPs from 96615 SNPs.
 
 % ls core.*
-core.aln core.tab core.tab core.txt core.vcf
+core.aln core.full.aln core.tab core.txt core.vcf
 ```
 
 # Installation
@@ -70,7 +70,7 @@ snippy --check
 
 ## Input Requirements
 * a reference genome in FASTA or GENBANK format (can be in multiple contigs)
-* sequence read file(s) in FASTQ or FASTA format (can be .gz compressed) format
+* sequence read file(s) in FASTQ or FASTA format (can be .gz compressed)
 * a folder to put the results in
 
 ## Output Files
@@ -95,12 +95,11 @@ Extension | Description
 .html | A [HTML](http://en.wikipedia.org/wiki/HTML) version of the .tab file
 .bed | The variants in [BED](http://genome.ucsc.edu/FAQ/FAQformat.html#format1) format
 .gff | The variants in [GFF3](http://www.sequenceontology.org/gff3.shtml) format
-.log | A log file with the commands run and their outputs
+.filt.vcf | The filtered variant calls from Freebayes
 .consensus.fa | A version of the reference genome with *all* variants instantiated
 .consensus.subs.fa | A version of the reference genome with *only substitution* variants instantiated
-.raw.vcf | The unfiltered variant calls from Freebayes
 .vcf.gz | Compressed .vcf file via [BGZIP](http://blastedbio.blogspot.com.au/2011/11/bgzf-blocked-bigger-better-gzip.html)
-.vcf.gz.csi | Index for the .vcf.gz via `bcftools index`)
+.vcf.gz.csi | Index for the .vcf.gz via `bcftools index`
 
 ### Up to v3.x only
 
@@ -116,7 +115,7 @@ Name | Description
 -----|------------
 CHROM | The sequence the variant was found in eg. the name after the ```>``` in the FASTA reference
 POS | Position in the sequence, counting from 1
-TYPE | The variant type: snp msp ins del complex
+TYPE | The variant type: snp mnp ins del complex
 REF | The nucleotide(s) in the reference
 ALT | The alternate nucleotide(s) supported by the reads
 EVIDENCE | Frequency counts for REF and ALT
@@ -129,7 +128,7 @@ Name | Description
 -----|------------
 FTYPE | Class of feature affected: CDS tRNA rRNA ...
 STRAND | Strand the feature was on: + - .
-NT_POS | Nucleotide position of the variant withinthe feature / Length in nt
+NT_POS | Nucleotide position of the variant within the feature / Length in nt
 AA_POS | Residue position / Length in aa (only if FTYPE is CDS)
 LOCUS_TAG | The `/locus_tag` of the feature (if it existed)
 GENE | The `/gene` tag of the feature (if it existed)
@@ -154,7 +153,7 @@ LOWCOV | Number of sites low coverage in this sample represented with an N (`--m
 Type | Name | Example
 -----|------|-------------
 snp  | Single Nucleotide Polymorphism |  A => T
-mnp  | Multiple Nuclotide Polymorphism | GC => AT
+mnp  | Multiple Nucleotide Polymorphism | GC => AT
 ins  | Insertion | ATT => AGTT
 del  | Deletion | ACGG => ACG
 complex | Combination of snp/mnp | ATTC => GTTA
@@ -209,9 +208,9 @@ if you have 1000s of variants. Using `--cpus` as high as possible is recommended
 ## Options
 
 * `--rgid` will set the Read Group (`RG`) ID (`ID`) and Sample (`SM`) in the BAM and VCF file.
-If not supplied, it will will use the `--outdir` folder name for both `ID` and `SM`.
+If not supplied, it will use the `--outdir` folder name for both `ID` and `SM`.
 
-* `--mapqual` is the minimum mapping quality to accept in variant calling. BWA MEM using `60`
+* `--mapqual` is the minimum mapping quality to accept in variant calling. BWA MEM uses `60`
 to mean a read is "uniquely mapped". 
 
 * `--basequal` is minimum quality a nucleotide needs to be used in variant calling. We use
@@ -222,11 +221,11 @@ the alignment. This is to encourage global over local alignment, and is passed t
 `samclip` tool.
 
 * `--mincov` and `--minfrac` are used to apply hard thresholds to the variant calling
-beyond the existing statistical measure.. The optimal values depend on your sequencing
+beyond the existing statistical measure. The optimal values depend on your sequencing
 depth and contamination rate. Values of 10 and 0.9 are commonly used.
 
 * `--targets` takes a BED file and only calls variants in those regions. Not normally needed
-unless you are only interested in variants in specific locii (eg. AMR genes) but are still
+unless you are only interested in variants in specific loci (eg. AMR genes) but are still
 performing WGS rather than amplicon sequencing.
 
 * `--contigs` allows you to call SNPs from contigs rather than reads. It shreds the contigs
@@ -294,7 +293,7 @@ Extension | Description
 
 ## Why is `core.full.aln` an alphabet soup?
 
-The `core.full.aln` file is a FASTA formatted mutliple sequence alignment file.
+The `core.full.aln` file is a FASTA formatted multiple sequence alignment file.
 It has one sequence for the reference, and one for each sample participating in
 the core genome calculation.  Each sequence has the same length as the reference
 sequence.
@@ -332,7 +331,7 @@ or recombination-removal tool:
   folder. It is derived from the XLSX file from https://gph.niid.go.jp/tgs-tb/
 * If you use the `snippy --cleanup` option the reference files will be deleted.
   This means `snippy-core` can not "auto-find" the reference. In this case you
-  simply use `snippy-core --reference REF` to provide the reference in FASTA format.
+  simply use `snippy-core --ref REF` to provide the reference in FASTA format.
 
 # Advanced usage
 
@@ -354,7 +353,7 @@ Sub-sampling reads at rate 0.1
 
 ## Only calling SNPs in particular regions
 
-If you are looking for specific SNPs, say AMR releated ones in particular genes
+If you are looking for specific SNPs, say AMR related ones in particular genes
 in your reference genome, you can save much time by only calling variants there.
 Just put the regions of interest into a BED file:
 ```
@@ -366,7 +365,7 @@ snippy --targets sites.bed ...
 Sometimes one of your samples is only available as contigs, without
 corresponding FASTQ reads. You can still use these contigs with Snippy
 to find variants against a reference. It does this by shredding the contigs
-into 250 bp single-end reads at `2 &times; --mincov` uniform coverage.
+into 250 bp single-end reads at `2 × --mincov` uniform coverage.
 
 To use this feature, instead of providing `--R1` and `--R2` you use the
 `--ctgs` option with the contigs file:
@@ -403,7 +402,7 @@ assembly process.
 
 A common strategy is to align the reads back to the contigs to check for discrepancies.
 These errors appear as variants (SNPs and indels). If we can _reverse_ these variants
-than we can "correct" the contigs to match the evidence provided by the original reads.
+then we can "correct" the contigs to match the evidence provided by the original reads.
 Obviously this strategy can go wrong if one is not careful about _how_ the read alignment
 is performed and which variants are accepted.
 
@@ -461,7 +460,7 @@ snps.unmapped.fastq.gz ....
 
 The name Snippy is a combination of
 [SNP](http://en.wikipedia.org/wiki/Single-nucleotide_polymorphism)
-(pronounced "snip") , [snappy](http://www.thefreedictionary.com/snappy)
+(pronounced "snip"), [snappy](http://www.thefreedictionary.com/snappy)
 (meaning "quick") and [Skippy the Bush
 Kangaroo](http://en.wikipedia.org/wiki/Skippy_the_Bush_Kangaroo) (to
 represent its Australian origin)
