@@ -602,7 +602,7 @@ close TXT;
 
 unless ($all_files) {
   my @extra = map { "$prefix$_" }
-    qw(.csv .vcf.gz .vcf.gz.csi .html .gff .bed .consensus.fa .consensus.subs.fa .filt.vcf);
+    qw(.txt .csv .vcf.gz .vcf.gz.csi .html .gff .bed .consensus.fa .aligned.fa.bed .subs.vcf .consensus.subs.fa .filt.vcf);
   for my $file (@extra) {
     if (-e $file) {
       msg("Deleting: $file");
