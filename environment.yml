@@ -12,12 +12,9 @@ dependencies:
   - freebayes >=1.1
   - vcflib
   - snpEff >=4.3,<5
-  - snp-sites
   - core-snp-filter
   - any2fasta
   - samclip
   - seqtk
-  - seqkit
-  - csvtk
-  - goalign
+  - iqtree >=3
   - parallel

@@ -44,7 +44,7 @@ sub count_char {
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # Options
 
-my(@Options, $debug, $check, $noref, $aformat, $maxhap,
+my(@Options, $debug, $check, $noref, $aformat, $maxhap, $fuzzy,
              $in_prefix, $out_prefix, $fasta, $bed,
              $gap_char, $mask_char);
 setOptions();
@@ -59,7 +59,7 @@ $ENV{PATH} = $ENV{PATH}.":$APPDIR/binaries/noarch:$APPDIR/binaries/$^O";
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # check for needed exes
 
-for my $exe (qw(any2fasta samtools minimap2 bedtools snp-sites)) {
+for my $exe (qw(any2fasta samtools minimap2 bedtools coresnpfilter)) {
   my($which) = qx(which $exe 2> /dev/null);
   $which or err("Can not find required '$exe' in PATH");
   chomp $which;
@@ -78,6 +78,8 @@ $fasta or err("Please provide --ref FASTA/GENBANK");
 -r $fasta or err("Can't open --ref $fasta");
 
 err("Can't read --mask $bed") if $bed and $bed ne 'auto' and ! -f $bed;
+
+($fuzzy > 0 && $fuzzy <= 1) or err("--fuzzy must be > 0 and <= 1, not '$fuzzy'");
 
 length($gap_char)==1 or err("--gap-char must be a single character");
 #length($pad_char)==1 or err("--pad-char must be a single character");
@@ -364,7 +366,7 @@ matrix_to_tsv("$out_prefix.txt", \@stats);
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # Create the core snps AFTER the .txt file in case this fails (D.Ingle)
 my $core_aln = "$out_prefix.aln";
-my $cmd = "snp-sites -c -o $core_aln $full_aln";
+my $cmd = "coresnpfilter -e -c $fuzzy $full_aln > $core_aln";
 msg("Running: $cmd");
 system($cmd)==0 or err("Could not run: $cmd");
 
@@ -372,7 +374,7 @@ system($cmd)==0 or err("Could not run: $cmd");
 # Goodbye
 my @motd = (
   "This analysis is totally hard-core!",
-  "Run 'snp-sites -b -c -o $out_prefix.phylo.aln $out_prefix.full.aln' for IQTree, BEAST, RaxML",
+  "Run 'coresnpfilter -c $fuzzy $out_prefix.full.aln > $out_prefix.phylo.aln' for IQTree, BEAST, RaxML",
   "You can mask columns using '--mask BEDFILE --mask-char X'",
   "The Snippy manual is at $URL/blob/master/README.md",
   "Found a bug? Post it at $URL/issues",
@@ -457,6 +459,7 @@ sub setOptions {
     {OPT=>"check!",      VAR=>\$check,      DEFAULT=>0,       DESC=>"Check dependencies and exit"},
     {OPT=>"ref=s",       VAR=>\$fasta,      DEFAULT=>'',      DESC=>"Reference in FASTA or GENBANK"},
     {OPT=>"prefix=s",    VAR=>\$out_prefix, DEFAULT=>'core',  DESC=>"Output prefix"},
+    {OPT=>"fuzzy=f",     VAR=>\$fuzzy,      DEFAULT=>0.95,    DESC=>"Soft-core fraction (>0 and <=1) for coresnpfilter"},
     {OPT=>"maxhap=i",    VAR=>\$maxhap,     DEFAULT=>100,     DESC=>"Largest haplotype to decompose"},
     {OPT=>"mask=s",      VAR=>\$bed,        DEFAULT=>'',      DESC=>"BED file of sites to mask"},
     {OPT=>"gap-char=s",  VAR=>\$gap_char,   DEFAULT=>'-',     DESC=>"Gap/deletion character"},

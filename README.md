@@ -315,12 +315,15 @@ or recombination-removal tool:
 ```
 % snippy-clean_full_aln core.full.aln > clean.full.aln
 % run_gubbins.py -p gubbins clean.full.aln
-% snp-sites -c gubbins.filtered_polymorphic_sites.fasta > clean.core.aln
-% FastTree -gtr -nt clean.core.aln > clean.core.tree
+% coresnpfilter -e -c 0.95 gubbins.filtered_polymorphic_sites.fasta > clean.core.aln
+% iqtree --pathogen -s clean.core.aln --prefix clean.core
 ```
 
 ## Options
 
+* Use `--fuzzy` (a number `> 0` and `<= 1`, default `0.95`) to set the soft-core
+  threshold passed to `coresnpfilter -c` when generating `core.aln`. Use
+  `--fuzzy 1` for a strict 100% core SNP alignment.
 * If you want to mask certain regions of the genome, you can provide a BED file
   with the `--mask` parameter. Any SNPs in those regions will be excluded. This
   is common for genomes like *M.tuberculosis* where pesky repetitive PE/PPE/PGRS
