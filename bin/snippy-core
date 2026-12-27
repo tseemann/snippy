@@ -7,10 +7,8 @@ use lib "$FindBin::RealBin/../perl5";
 use Snippy::Version;
 use Bio::SeqIO;
 use List::Util qw(sum max);
-use File::Temp;
 use Fatal;
 use File::Basename;
-use Data::Dumper;
 use IO::File;
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
@@ -18,14 +16,14 @@ use IO::File;
 
 my $VERSION = Snippy::Version->version;
 my $EXE = $FindBin::RealScript;
-my $URL = "http://github.com/tseemann/snippy";
+my $URL = "https://github.com/tseemann/snippy";
 my @CMDLINE = (basename($EXE), @ARGV);
 my $APPDIR = dirname($FindBin::RealBin);
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # Small util functions
 
-# MacOS List::Util is so old it doens't have 'uniq' !
+# MacOS List::Util is so old it doesn't have 'uniq' !
 sub uniq {
   my %seen;
   return grep { !$seen{$_}++ } @_;
@@ -52,10 +50,6 @@ setOptions();
 msg("This is $EXE $VERSION");
 msg("Obtained from $URL");
 
-# needed to pass --check for new 'any2fasta' and 'samtools'
-msg("Enabling bundled tools for $^O");
-$ENV{PATH} = $ENV{PATH}.":$APPDIR/binaries/noarch:$APPDIR/binaries/$^O";
-
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # check for needed exes
 
@@ -67,7 +61,7 @@ for my $exe (qw(any2fasta samtools minimap2 bedtools coresnpfilter)) {
 }
 # quit now if --check was provided
 if ($check) {
-  msg("Dependences look good!");
+  msg("Dependencies look good!");
   exit(0);
 }
 
@@ -262,7 +256,7 @@ print $VCF <<"EOB";
 ##INFO=<ID=TYPE,Number=A,Type=String,Description="Allele type: snp ins del">
 EOB
 for my $chr (@$chrom_list) {
-  printf $VCF "##contig=<ID=$chr,len=%d>\n", length($chrom->{$chr});
+  printf $VCF "##contig=<ID=$chr,length=%d>\n", length($chrom->{$chr});
 }
 print $VCF tsv('#CHROM', qw(POS ID REF ALT QUAL FILTER INFO FORMAT), @id);
 
@@ -483,7 +477,7 @@ sub setOptions {
 
 sub usage {
   select STDERR;
-  print "SYNOPSIS\n  Build whole+core genome aligment from Snippy folders\n";
+  print "SYNOPSIS\n  Build whole+core genome alignment from Snippy folders\n";
   print "USAGE\n";
   print "  $EXE [options] --ref ref.fa snippy1 snippy2 snippy3 ...\n";
   print "OPTIONS\n";

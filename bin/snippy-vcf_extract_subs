@@ -18,7 +18,7 @@ my @CMDLINE = (basename($0), @ARGV); # before we process it
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # Options
 
-my(@Options, $debug, $fasta, $haploid, $info_tags, $format_tags, $set_filter);
+my(@Options, $debug, $haploid, $info_tags, $format_tags, $set_filter);
 setOptions();
 
 my @keep_info = split m/,/, $info_tags;
@@ -171,26 +171,6 @@ sub decode_info {
 }
 
 #----------------------------------------------------------------------
-
-sub minimal_rep {
- my($pos, $ref, $alt) = @_;
- my @ref = split m//, $ref;
- my @alt = split m//, $alt;
- while (@ref > 1 and @alt > 1 and $ref[-1] eq $alt[-1]) {
-   pop @ref;
-   pop @alt;
-   print STDERR "  RIGHT : ref=[@ref] alt=[@alt] pos=$pos\n" if $debug;
- }
- while (@ref > 1 and @alt > 1 and $ref[0] eq $alt[0]) {
-   shift @ref;
-   shift @alt;
-   $pos++;
-   print STDERR "   LEFT : ref=[@ref] alt=[@alt] pos=$pos\n" if $debug;
- }
- return ( $pos, join('', @ref), join('', @alt) );
-}
-
-#----------------------------------------------------------------------
 sub show_version {
   print "$EXE $VERSION\n";
   exit(0);
@@ -206,7 +186,6 @@ sub setOptions {
     {OPT=>"help!",     VAR=>\&usage,                DESC=>"This help"},
     {OPT=>"version!",  VAR=>\&show_version,         DESC=>"Print version and exit"},
     {OPT=>"debug+",    VAR=>\$debug,   DEFAULT=>0,  DESC=>"Output verbose debug info"},
-    {OPT=>"ref=s",     VAR=>\$fasta,   DEFAULT=>'', DESC=>"FASTA reference"},
     {OPT=>"haploid!",  VAR=>\$haploid, DEFAULT=>0,  DESC=>"Convert to haploid genotypes"},
     {OPT=>"info-tags=s",   VAR=>\$info_tags,   DEFAULT=>'TYPE,DP,RO,AO,AF',  DESC=>"Keep these INFO tags"},
     {OPT=>"format-tags=s", VAR=>\$format_tags, DEFAULT=>'GT,DP,RO,AO,QR,QA',  DESC=>"Keep these FORMAT tags"},

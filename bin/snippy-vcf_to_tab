@@ -5,7 +5,6 @@ use FindBin;
 use lib "$FindBin::RealBin/../perl5";
 ###LINE_FOR_BREW_CONDA###
 use Snippy::Version;
-use Data::Dumper;
 use Bio::Tools::GFF;
 use Bio::SeqIO;
 use Fatal;
@@ -19,7 +18,7 @@ my $EXE = $FindBin::RealScript;
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # Command line checking
 
-my(@Options, $debug, $auto, $vcf, $ref, $gff, $version);
+my(@Options, $debug, $auto, $vcf, $ref, $gff);
 setOptions();
 
 if ($auto) {

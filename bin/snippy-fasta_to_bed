@@ -14,8 +14,7 @@ use Cwd;
 
 my $VERSION = Snippy::Version->version;
 my $EXE = $FindBin::RealScript;
-my $URL = "http://github.com/tseemann/snippy";
-my @CMDLINE = (basename($EXE), @ARGV);
+my $URL = "https://github.com/tseemann/snippy";
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # Options

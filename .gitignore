@@ -18,6 +18,8 @@ nytprof.out
 *.o
 *.bs
 dev/
-test/
+test/S*/
+test/core*.*
+test/bigtest/
 old/
 *~

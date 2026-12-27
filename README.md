@@ -28,9 +28,10 @@ Results folder: mysnps
 Done.
 
 % ls mysnps
-snps.vcf snps.bed snps.gff snps.csv snps.tab snps.html 
-snps.bam snps.txt reference/ ...
+snps.aligned.fa snps.bam snps.bam.bai snps.log snps.raw.vcf snps.tab snps.vcf reference/
+```
 
+```
 % head -5 mysnps/snps.tab
 CHROM  POS     TYPE    REF   ALT    EVIDENCE        FTYPE STRAND NT_POS AA_POS LOCUS_TAG GENE PRODUCT EFFECT
 chr      5958  snp     A     G      G:44 A:0        CDS   +      41/600 13/200 ECO_0001  dnaA replication protein DnaA missense_variant c.548A>C p.Lys183Thr
@@ -91,13 +92,16 @@ Extension | Description
 
 Extension | Description
 ----------|--------------
+.txt | Summary statistics of the Snippy run and variant counts
 .csv | A [comma-separated](http://en.wikipedia.org/wiki/Comma-separated_values) version of the .tab file
 .html | A [HTML](http://en.wikipedia.org/wiki/HTML) version of the .tab file
 .bed | The variants in [BED](http://genome.ucsc.edu/FAQ/FAQformat.html#format1) format
 .gff | The variants in [GFF3](http://www.sequenceontology.org/gff3.shtml) format
 .filt.vcf | The filtered variant calls from Freebayes
+.subs.vcf | Substitution-only variants extracted from `.filt.vcf`
 .consensus.fa | A version of the reference genome with *all* variants instantiated
 .consensus.subs.fa | A version of the reference genome with *only substitution* variants instantiated
+.aligned.fa.bed | BED mask of low/zero coverage and heterozygous sites used for consensus
 .vcf.gz | Compressed .vcf file via [BGZIP](http://blastedbio.blogspot.com.au/2011/11/bgzf-blocked-bigger-better-gzip.html)
 .vcf.gz.csi | Index for the .vcf.gz via `bcftools index`
 
@@ -134,19 +138,6 @@ LOCUS_TAG | The `/locus_tag` of the feature (if it existed)
 GENE | The `/gene` tag of the feature (if it existed)
 PRODUCT | The `/product` tag of the feature (if it existed)
 EFFECT | The `snpEff` annotated consequence of this variant (ANN tag in .vcf)
-
-## Columns in TXT format
-
-Name | Description
------|------------
-ID | Reference + Sample
-LENGTH | Length of the reference
-ALIGNED | Number of sites aligned to
-UNALIGNED | Number of sites unaligned
-VARIANT | Number of sites different from the reference
-HET | Number of sites heterozygous or poor quality genotype represented with an n (`--minqual`)
-MASKED | Number of sites masked in reference represented with an X (`--mask`)
-LOWCOV | Number of sites low coverage in this sample represented with an N (`--mincov`)
 
 ## Variant Types
 
@@ -286,13 +277,26 @@ core genome SNP alignment files `core.*`.
 
 Extension | Description
 ----------|--------------
-.aln | A core SNP alignment in the `--aformat` format (default FASTA)
+.aln | A core SNP alignment in FASTA format (filtered with `coresnpfilter`)
 .full.aln | A whole genome SNP alignment (includes invariant sites)
 .tab | Tab-separated columnar list of **core** SNP sites with alleles but NO annotations
 .vcf | Multi-sample VCF file with genotype `GT` tags for all discovered alleles
 .txt | Tab-separated columnar list of alignment/core-size statistics
 .ref.fa | FASTA version/copy of the `--ref`
 .self_mask.bed | BED file generated if `--mask auto` is used.
+
+## Columns in `core.txt`
+
+Name | Description
+-----|------------
+ID | Reference + Sample
+LENGTH | Length of the reference
+ALIGNED | Number of sites aligned to
+UNALIGNED | Number of sites unaligned
+VARIANT | Number of sites different from the reference
+HET | Number of sites heterozygous or poor quality genotype represented with an n (`--minqual`)
+MASKED | Number of sites masked in reference represented with an X (`--mask`)
+LOWCOV | Number of sites low coverage in this sample represented with an N (`--mincov`)
 
 ## Why is `core.full.aln` an alphabet soup?
 
@@ -340,7 +344,7 @@ or recombination-removal tool:
 
 ## Increasing speed when too many reads
 
-Sometimes you will have far more sequencing depth that you need to call SNPs.
+Sometimes you will have far more sequencing depth than you need to call SNPs.
 A common problem is a whole MiSeq flowcell for a single bacterial isolate,
 where 25 million reads results in genome depth as high as 2000x. This makes
 Snippy far slower than it needs to be, as most SNPs will be recovered with
@@ -409,9 +413,9 @@ then we can "correct" the contigs to match the evidence provided by the original
 Obviously this strategy can go wrong if one is not careful about _how_ the read alignment
 is performed and which variants are accepted.
 
-Snippy is able to help with this contig correction process. In fact, it produces a
-`snps.consensus.fa` FASTA file which is the `ref.fa` input file provided but with the
-discovered variants in `snps.vcf` applied! 
+Snippy is able to help with this contig correction process. With `--all-files`, it
+produces a `snps.consensus.fa` FASTA file which is the `ref.fa` input file provided
+but with the discovered variants in `snps.vcf` applied!
 
 However, Snippy is not perfect and sometimes finds questionable variants. Typically
 you would make a copy of `snps.vcf` (let's call it `corrections.vcf`) and remove those
@@ -425,9 +429,9 @@ In this case you need to run the correcting process manually using these steps:
 % cd snippy-outdir
 % cp snps.vcf corrections.vcf
 % $EDITOR corrections.vcf
-% bgzip -c corrections.vcf > corrections.vcf.gz
-% tabix -p vcf corrections.vcf.gz
-% vcf-consensus corrections.vcf.gz < ref.fa > corrected.fa
+% bcftools view -Oz -o corrections.vcf.gz corrections.vcf
+% bcftools index corrections.vcf.gz
+% bcftools consensus -f ref.fa corrections.vcf.gz > corrected.fa
 ```
 
 You may wish to _iterate_ this process by using `corrected.fa` as a new `--ref` for
@@ -448,13 +452,13 @@ DNA elements, which often comprise mobile genetic elements such as plasmids.
 
 By default, Snippy does **not** keep the unmapped reads, not even in the BAM file.
 If you wish to keep them, use the `--unmapped` option and the unaligned reads will
-be saved to a compressed FASTQ file:
+be saved to compressed FASTQ files:
 
 ```
 % snippy --outdir out --unmapped ....
 
 % ls out/
-snps.unmapped.fastq.gz ....
+snps.unmapped_R0.fq.gz snps.unmapped_R1.fq.gz snps.unmapped_R2.fq.gz snps.unmapped_SE.fq.gz ....
 ```
 
 # Information

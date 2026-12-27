@@ -101,7 +101,7 @@ parse_version( 'bwa',               '0.7.12', qr/Version:\s+(\d+\.\d+\.\d+)/ms )
 
 # quit now if --check was provided
 if ($check) {
-  msg("Dependences look good!");
+  msg("Dependencies look good!");
   exit(0);
 }
 
@@ -801,7 +801,7 @@ sub setOptions {
     {OPT=>"help",    VAR=>\&usage,             DESC=>"This help"},
     {OPT=>"version", VAR=>\&version,           DESC=>"Print version and exit"},
     {OPT=>"citation",VAR=>\&show_citation,     DESC=>"Print citation for referencing $EXE"},
-    {OPT=>"check!",  VAR=>\$check, DEFAULT=>0, DESC=>"Check dependences are installed then exit"},
+    {OPT=>"check!",  VAR=>\$check, DEFAULT=>0, DESC=>"Check dependencies are installed then exit"},
     {OPT=>"force!",  VAR=>\$force, DEFAULT=>0,  DESC=>"Force overwrite of existing output folder"},
     {OPT=>"quiet!",  VAR=>\$quiet, DEFAULT=>0, DESC=>"No screen output"},
     'RESOURCES',
@@ -823,7 +823,7 @@ sub setOptions {
     {OPT=>"prefix=s",  VAR=>\$prefix, DEFAULT=>'snps',  DESC=>"Prefix for output files"},
     {OPT=>"report!",  VAR=>\$report, DEFAULT=>0,  DESC=>"Produce report with visual alignment per variant"},
     {OPT=>"cleanup!",  VAR=>\$cleanup, DEFAULT=>0,  DESC=>"Remove most files not needed for snippy-core (inc. BAMs!)"},
-    {OPT=>"all-files!", VAR=>\$all_files, DEFAULT=>0, DESC=>"Keep extra output files (.csv .html .gff .bed .consensus*.fa .filt.vcf .vcf.gz .vcf.gz.csi)"},
+    {OPT=>"all-files!", VAR=>\$all_files, DEFAULT=>0, DESC=>"Keep extra output files (.txt .csv .html .gff .bed .consensus*.fa .subs.vcf .filt.vcf .vcf.gz* .aligned.fa.bed)"},
     {OPT=>"rgid=s", VAR=>\$rgid, DEFAULT=>'',  DESC=>"Use this \@RG ID: in the BAM header"},
     {OPT=>"unmapped!",  VAR=>\$unmapped, DEFAULT=>0,  DESC=>"Keep unmapped reads in BAM and write FASTQ"},
     'PARAMETERS',
@@ -831,7 +831,7 @@ sub setOptions {
     {OPT=>"basequal=i", VAR=>\$basequal, DEFAULT=>13,  DESC=>"Minimum base quality to consider"},
     {OPT=>"mincov=i",   VAR=>\$mincov,   DEFAULT=>0,   DESC=>"Minimum site depth for calling alleles (0=AUTO)"},
     {OPT=>"minfrac=f",  VAR=>\$minfrac,  DEFAULT=>0,   DESC=>"Minimum proportion for variant evidence (0=AUTO)"},
-    {OPT=>"minqual=f",  VAR=>\$minqual,  DEFAULT=>100, DESC=>"Minumum QUALITY in VCF column 6"},
+    {OPT=>"minqual=f",  VAR=>\$minqual,  DEFAULT=>100, DESC=>"Minimum QUALITY in VCF column 6"},
     {OPT=>"maxsoft=i",  VAR=>\$maxsoft,  DEFAULT=>10,  DESC=>"Maximum soft clipping to allow"},
     {OPT=>"bwaopt=s",   VAR=>\$bwaopt,   DEFAULT=>'',  DESC=>"Extra BWA MEM options, eg. -x pacbio"},
     {OPT=>"fbopt=s",    VAR=>\$fbopt,    DEFAULT=>'',  DESC=>"Extra Freebayes options, eg. --theta 1E-6 --read-snp-limit 2"},
