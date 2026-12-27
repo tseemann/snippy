@@ -164,8 +164,8 @@ The variant calling is done by
 [Freebayes](https://github.com/ekg/freebayes).
 The key parameters under user control are:
 
-* `--mincov` - the minimum number of reads covering a site to be considered (default=10)
-* `--minfrac` - the minimum proportion of those reads which must differ from the reference
+* `--mincov` - the minimum number of reads covering a site to be considered (default=0, AUTO: 20% of chromosomal median depth, clamped to 5–25; 10 for `--ctgs`)
+* `--minfrac` - the minimum proportion of those reads which must differ from the reference (default=0, AUTO: 0.90 for SNPs, Freebayes `GT=1/1` for indels)
 * `--minqual` - the minimum VCF variant call "quality" (default=100)
 
 ## Looking at variants in detail with `snippy-vcf_report`
@@ -221,8 +221,11 @@ the alignment. This is to encourage global over local alignment, and is passed t
 `samclip` tool.
 
 * `--mincov` and `--minfrac` are used to apply hard thresholds to the variant calling
-beyond the existing statistical measure. The optimal values depend on your sequencing
-depth and contamination rate. Values of 10 and 0.9 are commonly used.
+beyond the existing statistical measure. Both default to `0` (`AUTO`): `--mincov` is
+automatically set to 20% of the chromosomal median depth (clamped between 5 and 25, or
+10 for `--ctgs`), and `--minfrac` requires `>= 0.90` allele fraction for SNPs while
+relying on Freebayes' diploid `GT=1/1` call for indels. You can still set explicit
+values (e.g. `10` and `0.9`) to override auto-selection.
 
 * `--targets` takes a BED file and only calls variants in those regions. Not normally needed
 unless you are only interested in variants in specific loci (eg. AMR genes) but are still
