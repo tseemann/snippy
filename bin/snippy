@@ -486,7 +486,8 @@ my @cmd = (
   "fasta_generate_regions.py $refdir/ref.fa.fai $chunk_size > $refdir/ref.txt",
   "freebayes-parallel $refdir/ref.txt $cpus $fbopt -f $refdir/ref.fa $prefix.bam > $prefix.raw.vcf",
   # only keep homozygous, trim unused alt alleles, normalize REF/ALT and remove most tags
-  "bcftools view --trim-alt-alleles --include '$bcf_filter' $prefix.raw.vcf ".
+  "bcftools view --trim-alt-alleles $prefix.raw.vcf ".
+   " | bcftools view --include '$bcf_filter' -".
    " | bcftools norm -f $refdir/ref.fa -".
    " | bcftools annotate --remove '$KEEP_VCF_TAGS' > $prefix.filt.vcf",
   # call consequences
@@ -568,7 +569,7 @@ else {
   $het_filter .= qq{ || (GT="1/1" && TYPE="snp" && (FMT/AO[*:0])/(FMT/DP)<$AUTO_SNP_MINFRAC)};
 }
 open my $het_fh, '-|',
-  qq{bcftools query -i '$het_filter' -f '%CHROM\\t%POS\\t%REF\\n' $prefix.raw.vcf};
+  qq{bcftools view --trim-alt-alleles $prefix.raw.vcf | bcftools query -i '$het_filter' -f '%CHROM\\t%POS\\t%REF\\n' -};
 while (<$het_fh>) {
   chomp;
   my($chr,$pos,$ref) = split m/\t/;
