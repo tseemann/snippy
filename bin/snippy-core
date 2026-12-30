@@ -96,7 +96,8 @@ system("any2fasta -n -u '$infasta' > '$fasta'")==0
   or err("Could not convert $infasta to FASTA format");
 
 my($chrom,$chrom_list) = load_fasta_hash($fasta, 1);  # 1=uppercase
-my $total_bp = sum( map { length $chrom->{$_} } @$chrom_list );
+my $total_bp = sum( map { length $chrom->{$_} } @$chrom_list ) || 0;
+$total_bp > 0 or err("No sequences found in --ref $infasta");
 msg("Loaded", scalar(@$chrom_list), "sequences totalling $total_bp bp.");
 
 my %var;
@@ -415,8 +416,8 @@ sub show_version {
 sub load_fasta_hash {
   my($fname, $uppercase) = @_;
   msg("Loading FASTA: $fname") if $debug;
-  my $hash;
-  my $ids;
+  my $hash = {};
+  my $ids = [];
   my $in = Bio::SeqIO->new(-file=>$fname, -format=>"fasta", -alphabet=>'dna');
   while (my $seq = $in->next_seq) {
     $hash->{ $seq->id } = $uppercase ? uc($seq->seq) : $seq->seq;
