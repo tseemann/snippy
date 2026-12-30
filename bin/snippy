@@ -625,8 +625,9 @@ while (<TAB>) {
   next if $header;
   my $end = $pos - 1 + length($ref);
   print BED join("\t", $chr, $pos-1, $end),"\n";
+  (my $note = "$type $ref=>$alt @evid") =~ s/([%;=,&\t])/sprintf("%%%02X", ord($1))/ge;
   print GFF join("\t", $chr, "$EXE:$VERSION", 'variation', $pos, $end, 
-                       '.', '.', '.', "note=$type $ref=>$alt @evid"),"\n";
+                       '.', '.', '.', "Note=$note"),"\n";
   $txt{"Variant-".uc($type)}++;
   $num_var++;
 }
