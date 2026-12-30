@@ -166,6 +166,9 @@ $tmpdir = abs_path($tmpdir);
 # prepare output folder
 
 $outdir or err("Please specify where to write results to using --outdir folder");
+if (-e $outdir && !-d $outdir) {
+  err("Output path '$outdir' exists and is not a directory.");
+}
 if (-d $outdir) {
   if ($force) {
     #msg("Deleting all files in existing folder: $outdir");
@@ -179,10 +182,11 @@ if (-d $outdir) {
 else {
   msg("Creating folder: $outdir");
   make_path($outdir);
+  -d $outdir or err("Could not create folder: $outdir");
 }
 
 msg("Changing working directory: $outdir");
-chdir($outdir);
+chdir($outdir) or err("Could not chdir to '$outdir': $!");
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # put atypical pipeline steps into these lists
