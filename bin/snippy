@@ -208,6 +208,7 @@ my $gff = Bio::Tools::GFF->new(-file=>">$refdir/ref.gff", -gff_version=>3);
 my $nseq = 0;
 my $nfeat = 0;
 my %refseq;
+my @ref_order;
 my %tagcnt;
 while (my $seq = $in->next_seq) {
   exists $refseq{$seq->id} and err("Duplicate sequence ".$seq->id." in $reference");
@@ -215,6 +216,7 @@ while (my $seq = $in->next_seq) {
   my $dna = uc($seq->seq);
   $dna =~ s/[^AGTCN]/n/g; # https://github.com/tseemann/snippy/issues/235
   $refseq{ $seq->id } = $dna; # keep for masking later
+  push @ref_order, $seq->id;
   $seq->seq($dna); # replace in object for writing to ref.fa
   $out->write_seq($seq);
   $nseq++;
@@ -577,7 +579,7 @@ while (<$het_fh>) {
 close $het_fh;
 msg("Marked $het_bp heterozygous sites with '$HET_SYM'");
 
-save_fasta_hash($afa_fn, \%masked);
+save_fasta_hash($afa_fn, \%masked, \@ref_order);
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
 # call consensus
@@ -730,9 +732,10 @@ sub load_fasta_hash {
 #----------------------------------------------------------------------
 
 sub save_fasta_hash {
-  my($fname, $hash) = @_;
+  my($fname, $hash, $order) = @_;
   my $out = Bio::SeqIO->new(-file=>">$fname", -format=>"fasta");
-  for my $id (keys %$hash) {
+  my @ids = $order ? @$order : sort keys %$hash;
+  for my $id (@ids) {
     $out->write_seq(
       Bio::Seq->new(-id=>$id, -seq=>$hash->{$id}, -alphabet=>'dna')
     );
