@@ -468,10 +468,10 @@ $fbopt .= " --targets \Q$targets\E" if $targets;
 my $AUTO_SNP_MINFRAC = 0.90;
 my $bcf_filter;
 if ($minfrac > 0) {
-  $bcf_filter = qq{FMT/GT="1/1" && QUAL>=$minqual && FMT/DP>=$mincov && (FMT/AO)/(FMT/DP)>=$minfrac};
+  $bcf_filter = qq{FMT/GT="1/1" && QUAL>=$minqual && FMT/DP>=$mincov && (FMT/AO[*:0])/(FMT/DP)>=$minfrac};
 }
 else {
-  $bcf_filter = qq{FMT/GT="1/1" && QUAL>=$minqual && FMT/DP>=$mincov && (TYPE!="snp" || (FMT/AO)/(FMT/DP)>=$AUTO_SNP_MINFRAC)};
+  $bcf_filter = qq{FMT/GT="1/1" && QUAL>=$minqual && FMT/DP>=$mincov && (TYPE!="snp" || (FMT/AO[*:0])/(FMT/DP)>=$AUTO_SNP_MINFRAC)};
   msg("Auto-selected --minfrac: $AUTO_SNP_MINFRAC for SNPs, Freebayes GT=1/1 for indels");
 }
 
@@ -479,8 +479,8 @@ my @cmd = (
   # call variants
   "fasta_generate_regions.py $refdir/ref.fa.fai $chunk_size > $refdir/ref.txt",
   "freebayes-parallel $refdir/ref.txt $cpus $fbopt -f $refdir/ref.fa $prefix.bam > $prefix.raw.vcf",
-  # only keep homozygous and normalize(trim) REF/ALT and remove most tags
-  "bcftools view --include '$bcf_filter' $prefix.raw.vcf ".
+  # only keep homozygous, trim unused alt alleles, normalize REF/ALT and remove most tags
+  "bcftools view --trim-alt-alleles --include '$bcf_filter' $prefix.raw.vcf ".
    " | bcftools norm -f $refdir/ref.fa -".
    " | bcftools annotate --remove '$KEEP_VCF_TAGS' > $prefix.filt.vcf",
   # call consequences
@@ -554,12 +554,12 @@ close $depth_fh;
 # QUAL issue: https://github.com/tseemann/snippy/issues/228
 
 my $het_bp = 0;
-my $het_filter = qq{GT="het" || QUAL<$minqual};
+my $het_filter = qq{GT="het" || (GT="alt" && QUAL<$minqual)};
 if ($minfrac > 0) {
-  $het_filter .= qq{ || (FMT/AO)/(FMT/DP)<$minfrac};
+  $het_filter .= qq{ || (GT="1/1" && (FMT/AO[*:0])/(FMT/DP)<$minfrac)};
 }
 else {
-  $het_filter .= qq{ || (TYPE="snp" && (FMT/AO)/(FMT/DP)<$AUTO_SNP_MINFRAC)};
+  $het_filter .= qq{ || (GT="1/1" && TYPE="snp" && (FMT/AO[*:0])/(FMT/DP)<$AUTO_SNP_MINFRAC)};
 }
 open my $het_fh, '-|',
   qq{bcftools query -i '$het_filter' -f '%CHROM\\t%POS\\t%REF\\n' $prefix.raw.vcf};
