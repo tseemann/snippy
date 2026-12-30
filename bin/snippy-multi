@@ -32,17 +32,19 @@ while (<$tabfh>) {
   $r1 or err("[$id] missing read/contig data: $_");
   -r $r1 or err("[$id] unreadable file '$r1'");
   $r1 = abs_path($r1);
+  (my $q1 = $r1) =~ s/'/'\\''/g;
   if (defined $r2 && length $r2) {
     -r $r2 or err("[$id] unreadable file '$r2'");
     $r2 = abs_path($r2);
-    push @cmd, "$snippy --R1 '$r1' --R2 '$r2'";
+    (my $q2 = $r2) =~ s/'/'\\''/g;
+    push @cmd, "$snippy --R1 '$q1' --R2 '$q2'";
   }
   else {
     if ($r1 =~ m/\.(?:fa|fasta|fna|fsa|fas)(?:\.gz)?$/i) {
-      push @cmd, "$snippy --ctgs '$r1'";
+      push @cmd, "$snippy --ctgs '$q1'";
     }
     else {
-      push @cmd, "$snippy --se '$r1'";
+      push @cmd, "$snippy --se '$q1'";
     }
   }
   $seen{$id}++;

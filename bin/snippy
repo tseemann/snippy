@@ -353,7 +353,7 @@ $bwaopt .= ' -p' if $peil;
 my $sort_cpus = max(1, int($cpus/2)); # we have a pipe, so spread out a bit
 my $sort_ram = "-m ".sprintf("%dM", 1000*$ram/$sort_cpus); # RAM per thread
 $sort_cpus = sprintf("--threads %d", $sort_cpus-1);  # this is EXTRA threads
-my $sort_temp = "-T $tmpdir";
+my $sort_temp = "-T \Q$tmpdir\E";
 my $sortopt = "-l 0 $sort_temp $sort_cpus $sort_ram";
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
@@ -522,10 +522,10 @@ if ($unmapped) {
 if ($report) {
   my $qbam = "$tmpdir/$EXE.$$.Q$mapqual.bam";
   push @cmd,
-    "samtools view -h -q $mapqual $prefix.bam | samtools sort $sortopt > $qbam",
-    "samtools index $qbam",
-    "$BINDIR/snippy-vcf_report --cpus $cpus --bam $qbam --ref $refdir/ref.fa --vcf $prefix.vcf > $prefix.report.txt",
-    "rm -f $qbam $qbam.bai",
+    "samtools view -h -q $mapqual $prefix.bam | samtools sort $sortopt > \Q$qbam\E",
+    "samtools index \Q$qbam\E",
+    "$BINDIR/snippy-vcf_report --cpus $cpus --bam \Q$qbam\E --ref $refdir/ref.fa --vcf $prefix.vcf > $prefix.report.txt",
+    "rm -f \Q$qbam\E \Q$qbam.bai\E",
     ;
 }
 
