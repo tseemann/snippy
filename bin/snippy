@@ -435,12 +435,13 @@ if ($mincov == 0) {
     my ($largest_chr) = sort { length($refseq{$b}) <=> length($refseq{$a}) } keys %refseq;
     my $sample_end = min(200_000, length($refseq{$largest_chr}));
     my @dps;
-    open my $dp_fh, '-|', "samtools depth -aa -r \Q$largest_chr:1-$sample_end\E -q $basequal -Q $mapqual -d 0 $prefix.bam";
+    open my $dp_fh, '-|', "samtools depth -aa -r \Q$largest_chr:1-$sample_end\E -q $basequal -Q $mapqual -d 0 $prefix.bam"
+      or err("Could not run samtools depth: $!");
     while (<$dp_fh>) {
       my (undef, undef, $d) = split m/\t/;
       push @dps, int($d) if defined $d;
     }
-    close $dp_fh;
+    close $dp_fh or err("samtools depth failed (exit $?)");
     my $med_depth = 0;
     if (@dps) {
       @dps = sort { $a <=> $b } @dps;
@@ -543,7 +544,8 @@ my %masked;
 for my $id (keys %$subbed) {
   $masked{$id} = '-'x(length($subbed->{$id}));
 }
-open my $depth_fh, '-|', "samtools depth -aa -q $basequal -Q $mapqual -d 0 $prefix.bam";
+open my $depth_fh, '-|', "samtools depth -aa -q $basequal -Q $mapqual -d 0 $prefix.bam"
+  or err("Could not run samtools depth: $!");
 while (<$depth_fh>) {
   my($seqid, $pos, $cov) = split m/\t/;
   # if mincov=0 (AUTO) then it will allow everything except depth=0
@@ -552,7 +554,7 @@ while (<$depth_fh>) {
                                        : substr($subbed->{$seqid}, $pos-1, 1);
   substr $masked{$seqid}, $pos-1, 1, $new;
 }
-close $depth_fh;
+close $depth_fh or err("samtools depth failed (exit $?)");
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # go back and patch in 'n' at all heterozygous sites and low QUAL sites
@@ -568,8 +570,9 @@ if ($minfrac > 0) {
 else {
   $het_filter .= qq{ || (GT="1/1" && TYPE="snp" && (FMT/AO[*:0])/(FMT/DP)<$AUTO_SNP_MINFRAC)};
 }
-open my $het_fh, '-|',
-  qq{bcftools view --trim-alt-alleles $prefix.raw.vcf | bcftools query -i '$het_filter' -f '%CHROM\\t%POS\\t%REF\\n' -};
+open my $het_fh, '-|', 'bash', '-o', 'pipefail', '-c',
+  qq{bcftools view --trim-alt-alleles $prefix.raw.vcf | bcftools query -i '$het_filter' -f '%CHROM\\t%POS\\t%REF\\n' -}
+  or err("Could not run bcftools query: $!");
 while (<$het_fh>) {
   chomp;
   my($chr,$pos,$ref) = split m/\t/;
@@ -577,7 +580,7 @@ while (<$het_fh>) {
   substr $masked{$chr}, $pos-1, $L, ($HET_SYM)x$L;
   $het_bp += $L;
 }
-close $het_fh;
+close $het_fh or err("bcftools query failed (exit $?)");
 msg("Marked $het_bp heterozygous sites with '$HET_SYM'");
 
 save_fasta_hash($afa_fn, \%masked, \@ref_order);
