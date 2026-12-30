@@ -139,9 +139,11 @@ $n_inputs > 1
   and err("Both --R1 and --R2 must be specified for paired-end reads");
 
 ($subsample > 0 && $subsample <= 1) or err("Option --subsample $subsample must be between 0 and 1");
+($subsample < 1 && ($bam || $ctgs)) and err("Option --subsample can not be used with --bam or --ctgs");
 
 $maxsoft >= 0 or err("--maxsoft must be a non-negative integer");
 $mincov >= 0 or err("--mincov must be >= 0");
+($minfrac >= 0 && $minfrac <= 1) or err("--minfrac $minfrac must be between 0 and 1");
 
 my @reads;
 if ($bam) {
