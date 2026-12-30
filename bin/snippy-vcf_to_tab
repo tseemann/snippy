@@ -93,20 +93,21 @@ while (<VCF>) {
     }
   }
 
-  # Parse first snpEff ANN entry (if present) and match it to the overlapping GFF feature
+  # Match snpEff ANN entries against overlapping GFF features
   my @eff;
-  if ($tag->{ANN}) {
-    my ($first_ann) = split m/,/, $tag->{ANN}, 2;
-    @eff = split m/\|/, $first_ann;
-  }
-
   my $aff_featid;
   if (@cand_ids) {
-    # Prefer the overlapping feature matching snpEff Feature_ID ($eff[6]) or Gene_ID ($eff[4])
-    for my $ann_id ($eff[6], $eff[4]) {
-      if (defined $ann_id && exists $feat_by_id{$ann_id} && $seen_cand{$feat_by_id{$ann_id}}) {
-        $aff_featid = $feat_by_id{$ann_id};
-        last;
+    if ($tag->{ANN}) {
+      ANN_ENTRY:
+      for my $entry (split m/,/, $tag->{ANN}) {
+        my @e = split m/\|/, $entry;
+        for my $ann_id ($e[6], $e[4]) {
+          if (defined $ann_id && exists $feat_by_id{$ann_id} && $seen_cand{$feat_by_id{$ann_id}}) {
+            $aff_featid = $feat_by_id{$ann_id};
+            @eff = @e;
+            last ANN_ENTRY;
+          }
+        }
       }
     }
     $aff_featid ||= $cand_ids[0];
@@ -145,7 +146,7 @@ while (<VCF>) {
   my $evid = join(' ', @evid);
 
   print join("\t", 
-    $chr, $pos, $tag->{TYPE}, $ref_base, $alt_base, $evid, (map { $anno{$_} || '' } @ANNO)
+    $chr, $pos, ($tag->{TYPE} // ''), $ref_base, $alt_base, $evid, (map { $anno{$_} || '' } @ANNO)
   ), "\n";
   $count++;  
 }
