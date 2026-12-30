@@ -292,7 +292,7 @@ for my $chr (@$chrom_list) {
       #err("Bad ALT=$alt") unless $alt =~ m/[AGTC-]/;
       #err("Long ALT=$alt") if length($alt) > 1;
       # patch in ALT
-      substr($seq{$id}{$chr}, $pos-1, 1) = lc($alt); # could be $gap_char
+      substr($seq{$id}{$chr}, $pos-1, 1) = $alt eq $gap_char ? $gap_char : lc($alt);
       # if deletion, we don't put in core
       if ($alt !~ m/[AGTC]/i) {
         $is_core = 0;
