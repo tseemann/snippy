@@ -9,6 +9,7 @@ use Bio::SeqIO;
 use List::Util qw(sum max);
 use Fatal;
 use File::Basename;
+use Cwd qw(abs_path);
 use IO::File;
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
@@ -176,7 +177,7 @@ for my $dir (@ARGV) {
   -r $vcf or err("Could not read VCF '$vcf'");
   my $afa = "$dir/$ipx.aligned.fa";
   -r $afa or err("Could not read AFA '$afa'");
-  my $id = basename($dir); # strip any path info #217
+  my $id = basename(abs_path($dir)); # resolve . / .. and strip path info #217
   exists $seq{$id} and err("Duplicate isolate ID '$id' (from '$dir'). Folder names must be unique and not 'Reference'.");
   push @id, $id;
   
