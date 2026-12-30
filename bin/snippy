@@ -337,11 +337,9 @@ msg("Freebayes will process $num_chunks chunks of $chunk_size bp, $cpus chunks a
 # prepare the command options
 
 unless ($rgid) {
-  $outdir =~ s{/*$}{}; # remove trailing slashes (D.Ingle)
-  my @dirs = File::Spec->splitdir($outdir);
-  $rgid = $dirs[-1];
-  #msg("RGID: dirs=[@dirs] rgid=$rgid");
+  $rgid = basename(getcwd());
 }
+$rgid =~ s/[^\w.-]/_/g;
 msg("Using BAM RG (Read Group) ID: $rgid");
 
 $bwaopt .= qq{ -Y -M -R '\@RG\\tID:$rgid\\tSM:$rgid'};
