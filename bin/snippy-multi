@@ -60,7 +60,7 @@ msg("Generating output commands for", 0+@id, "isolates");
 for my $cmd (@cmd) {
   print "$cmd$suffix\n";
 }
-print "snippy-core --ref '$id[0]/ref.fa' ", join(' ', map { "'$_'" } @id), "\n";
+print "snippy-core --ref '$id[0]/reference/ref.fa' ", join(' ', map { "'$_'" } @id), "\n";
 msg("Done.");
 
 #----------------------------------------------------------------------
