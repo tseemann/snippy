@@ -308,7 +308,8 @@ for my $chr (@$chrom_list) {
     $GT_of{$r} = 0;
 #    print Dumper($r, \%ALT, \@GT, \%GT_of);
 
-    push @vcf, join(",", @GT), '.', 'PASS', 'TYPE=snp', 'GT';
+    my $types = join(',', ('snp') x @GT);
+    push @vcf, join(",", @GT), '.', 'PASS', "TYPE=$types", 'GT';
     push @vcf, map { $GT_of{$ALT{$_} || $r} || '0' } @id;
     print $VCF tsv(@vcf);
 
