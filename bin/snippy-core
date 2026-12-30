@@ -112,8 +112,6 @@ if ($bed) {
   # create a self bed
   if ($bed eq 'auto') {
     msg("Auto --mask mode initiated: self-aligning --ref $fasta to identify repeats");
-    msg("Indexing '$fasta'");
-    system("samtools faidx '$fasta'")==0 or err("Could not run 'samtools faidx $fasta'");
     # https://github.com/lh3/minimap2/blob/master/cookbook.md#hom-map
     # https://github.com/lh3/miniasm/blob/master/PAF.md  # dv:f:0.0008
     $bed = "$out_prefix.self_mask.bed"; # filename to reload nex
