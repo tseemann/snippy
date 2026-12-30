@@ -410,7 +410,7 @@ my @bam_cmd = (
   ( $nfeat > 0 ? "snpEff build -c $refdir/snpeff.config -dataDir . -gff3 ref" 
                : () ),
   # make BAM
-  ($bam ? "samtools view -h -O SAM \Q$bam\E" : "bwa mem $bwaopt -t $cpus $refdir/ref.fa ".join(' ', map { "\Q$_\E" } @reads))
+  ($bam ? "samtools addreplacerg -w -r 'ID:$rgid\\tSM:$rgid' -O SAM \Q$bam\E" : "bwa mem $bwaopt -t $cpus $refdir/ref.fa ".join(' ', map { "\Q$_\E" } @reads))
     ." | samclip --max $maxsoft --ref $refdir/ref.fa.fai"
     .($ctgs ? " | samtools sort $sortopt"
             : " | samtools sort -n $sortopt"
@@ -602,7 +602,7 @@ print HTML "<TABLE ID='$prefix' BORDER=1>\n";
 my %txt = (
   'Reference'     => $reference,
   'ReferenceSize' => sum( map { length($refseq{$_}) } keys %refseq ),
-  'ReadFiles'     => join(' ', @reads),
+  'ReadFiles'     => $bam || join(' ', @reads),
   'Software'      => "$EXE $VERSION",
   'DateTime'      => $t0->datetime,
 );
