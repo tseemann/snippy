@@ -138,8 +138,8 @@ sub decode_format {
   my($format, $sample) = @_;
   my @fmt = split m/:/, $format;
   my @sam = split m/:/, $sample;
-  die "Mismatch between FORMAT=$format and SAMPLE=$sample" if @fmt != @sam;
-  my $kv = { map { ( $fmt[$_] => $sam[$_] ) } (0 .. $#fmt) };
+  die "Too many SAMPLE fields for FORMAT=$format and SAMPLE=$sample" if @sam > @fmt;
+  my $kv = { map { ( $fmt[$_] => $sam[$_] ) } (0 .. $#sam) };
   return $kv;
 }
 
@@ -153,7 +153,7 @@ sub recode_info {
     my $v = $kv->{$k};
     push @tag, "$k=$v" if defined $v;
   }
-  return join(';', @tag);
+  return @tag ? join(';', @tag) : '.';
   #Issue #221 when no value for key
   #return join(';', map { "$_=".$kv->{$_} } @keep);
 }
