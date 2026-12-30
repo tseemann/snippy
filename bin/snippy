@@ -244,6 +244,7 @@ while (my $seq = $in->next_seq) {
     $nfeat++;
   }
 }
+$nseq > 0 or err("No sequences found in --reference $reference");
 msg("Wrote $nseq sequences to ref.fa");
 msg("Wrote $nfeat features to ref.gff");
 
@@ -269,8 +270,9 @@ if ($ctgs) {
     $in = Bio::SeqIO->new(-file=>$reads[0], -format=>'fasta');
   }
   while (my $seq = $in->next_seq) {
-    my @dna = ( uc($seq->seq), uc($seq->revcom->seq) );
     my $L = $seq->length;
+    next if $L == 0;
+    my @dna = ( uc($seq->seq), uc($seq->revcom->seq) );
     my $len = min($L, $FAKE_READ_LEN); # limit read to contig size (small contigs)
     for ( my $i = -$len; $i < $L + $len; $i += $stride ) {
       # ensure good coverage at contig ends by striding before and after
