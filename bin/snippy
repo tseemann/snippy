@@ -368,10 +368,10 @@ sub run_cmd {
   my($cmd) = @_;
   # put section in logfile
   append_to_file($log_file, "\n### $cmd\n\n");
-  # run it
-  $cmd .= " 2>> $log_file";
+  # run with pipefail and capture stderr from all pipeline stages
   msg("Running: $cmd");
-  system($cmd)==0 or err("Error running command, check $outdir/$log_file");
+  system('bash', '-o', 'pipefail', '-c', "{ $cmd ; } 2>> \Q$log_file\E") == 0
+    or err("Error running command, check $outdir/$log_file");
 }
 
 sub consensus_commands {
