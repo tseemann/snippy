@@ -4,7 +4,7 @@ use base Exporter;
 @EXPORT_OK = qw(version);
 %EXPORT_TAGS = ( 'all' =>  [ @EXPORT_OK ] );
 
-our $VERSION = "5.0.24";
+our $VERSION = "5.0.25";
 
 use strict;
 use File::Basename;

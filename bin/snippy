@@ -543,19 +543,13 @@ my $subbed = load_fasta_hash("$prefix.consensus.subs.fa");
 
 my $afa_fn = "$prefix.aligned.fa";
 msg("Generating reference aligned/masked FASTA relative to reference: $afa_fn");
-my %masked;
-for my $id (keys %$subbed) {
-  $masked{$id} = '-'x(length($subbed->{$id}));
-}
-open my $depth_fh, '-|', "samtools depth -aa -q $basequal -Q $mapqual -d 0 $prefix.bam"
+my %masked = %$subbed;
+open my $depth_fh, '-|', 'bash', '-o', 'pipefail', '-c',
+  "samtools depth $sort_cpus -aa -q $basequal -Q $mapqual -d 0 $prefix.bam | awk -F'\\t' '\$3 == 0 || \$3 < $mincov'"
   or err("Could not run samtools depth: $!");
 while (<$depth_fh>) {
   my($seqid, $pos, $cov) = split m/\t/;
-  # if mincov=0 (AUTO) then it will allow everything except depth=0
-  my $new = $cov <= 0 ? $ZEROCOV_SYM
-                      : $cov < $mincov ? $LOWCOV_SYM
-                                       : substr($subbed->{$seqid}, $pos-1, 1);
-  substr $masked{$seqid}, $pos-1, 1, $new;
+  substr $masked{$seqid}, $pos-1, 1, ($cov <= 0 ? $ZEROCOV_SYM : $LOWCOV_SYM);
 }
 close $depth_fh or err("samtools depth failed (exit $?)");
 
