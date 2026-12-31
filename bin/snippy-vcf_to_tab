@@ -46,6 +46,7 @@ my %feat;
 my %feat_by_id;
 my %olap;
 my $nfeat=0;
+my $BIN_SIZE = 1000;
 
 if ($gff) {
   print STDERR "Loading features: $gff\n";
@@ -57,8 +58,11 @@ if ($gff) {
       my ($fid) = $f->get_tag_values('ID');
       $feat_by_id{$fid} = $nfeat;
     }
-    for my $pos ($f->start .. $f->end) {
-      push @{ $olap{$f->seq_id}->[$pos] }, $nfeat;
+    my $s = $f->start;
+    my $e = $f->end;
+    my $rec = [$s, $e, $nfeat];
+    for my $b (int($s / $BIN_SIZE) .. int($e / $BIN_SIZE)) {
+      push @{ $olap{$f->seq_id}->[$b] }, $rec;
     }
   }
 }
@@ -85,10 +89,13 @@ while (<VCF>) {
   # Check full span of REF (handles MNP, COMPLEX, DEL overlapping a feature)
   my @cand_ids;
   my %seen_cand;
-  for my $p ($pos .. $pos + length($ref_base) - 1) {
-    if (my $ids = $olap{$chr}[$p]) {
-      for my $id (@$ids) {
-        push @cand_ids, $id unless $seen_cand{$id}++;
+  my $var_end = $pos + length($ref_base) - 1;
+  for my $b (int($pos / $BIN_SIZE) .. int($var_end / $BIN_SIZE)) {
+    if (my $recs = $olap{$chr}[$b]) {
+      for my $rec (@$recs) {
+        if ($rec->[0] <= $var_end && $rec->[1] >= $pos) {
+          push @cand_ids, $rec->[2] unless $seen_cand{$rec->[2]}++;
+        }
       }
     }
   }
