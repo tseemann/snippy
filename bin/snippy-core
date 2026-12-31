@@ -30,12 +30,14 @@ sub uniq {
   return grep { !$seen{$_}++ } @_;
 }
 
+my %_count_sub;
 sub count_char {
   my($str, $ch) = @_;
-  my $n = 0;
-  my $pos = -1;
-  $n++ while ($pos = index($str, $ch, $pos + 1)) >= 0;
-  return $n;
+  my $fn = $_count_sub{$ch} ||= do {
+    my $hex = sprintf('\\x%02x', ord($ch));
+    eval "sub { \$_[0] =~ tr/$hex// }";
+  };
+  return $fn->($str);
 }
 
 # https://github.com/tseemann/snippy/issues/241
