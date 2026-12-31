@@ -589,72 +589,79 @@ msg("Marked $het_bp heterozygous sites with '$HET_SYM'");
 save_fasta_hash($afa_fn, \%masked, \@ref_order);
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
-# call consensus
+# call consensus and extra output files (only when --all-files is enabled)
 
-run_cmd($_) for consensus_commands("$refdir/ref.fa", "$prefix.vcf", "$prefix.aligned.fa", "$prefix.consensus.fa");
+my $num_var = 0;
+if ($all_files) {
+  run_cmd($_) for consensus_commands("$refdir/ref.fa", "$prefix.vcf", "$prefix.aligned.fa", "$prefix.consensus.fa");
 
-# . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
-# produce .bed and .gff files from the .csv
+  open BED, '>', "$prefix.bed";
 
-open BED, '>', "$prefix.bed";
+  open GFF, '>', "$prefix.gff";
+  print GFF "##gff-version 3\n";
 
-open GFF, '>', "$prefix.gff";
-print GFF "##gff-version 3\n";
+  open CSV, '>', "$prefix.csv";
 
-open CSV, '>', "$prefix.csv";
+  open HTML, '>', "$prefix.html";
+  print HTML "<TABLE ID='$prefix' BORDER=1>\n";
 
-open HTML, '>', "$prefix.html";
-print HTML "<TABLE ID='$prefix' BORDER=1>\n";
+  my %txt = (
+    'Reference'     => $reference,
+    'ReferenceSize' => sum( map { length($refseq{$_}) } keys %refseq ),
+    'ReadFiles'     => $bam || join(' ', @reads),
+    'Software'      => "$EXE $VERSION",
+    'DateTime'      => $t0->datetime,
+  );
 
-my %txt = (
-  'Reference'     => $reference,
-  'ReferenceSize' => sum( map { length($refseq{$_}) } keys %refseq ),
-  'ReadFiles'     => $bam || join(' ', @reads),
-  'Software'      => "$EXE $VERSION",
-  'DateTime'      => $t0->datetime,
-);
+  msg("Creating extra output files: BED GFF CSV TXT HTML");
+  open TAB, '<', "$prefix.tab";
+  while (<TAB>) {
+    chomp;
+    my @col = split m/\t/;
+    my($chr,$pos,$type,$ref,$alt,@evid) = @col;
+    my $header = $pos !~ m/^\d+$/;
+    print CSV join(',', map {
+      if (m/[,"\r\n]/) { (my $v = $_) =~ s/"/""/g; qq{"$v"} } else { $_ }
+    } @col), "\n";
+    my $TD = $header ? "TH" : "TD";
+    print HTML "<TR>\n", (map {
+      (my $v = $_) =~ s/&/&amp;/g; $v =~ s/</&lt;/g; $v =~ s/>/&gt;/g; "<$TD>$v</$TD>\n"
+    } @col), "</TR>\n";
+    next if $header;
+    my $end = $pos - 1 + length($ref);
+    print BED join("\t", $chr, $pos-1, $end),"\n";
+    (my $note = "$type $ref=>$alt @evid") =~ s/([%;=,&\t])/sprintf("%%%02X", ord($1))/ge;
+    print GFF join("\t", $chr, "$EXE:$VERSION", 'variation', $pos, $end, 
+                         '.', '.', '.', "Note=$note"),"\n";
+    $txt{"Variant-".uc($type)}++;
+    $num_var++;
+  }
+  close TAB;
+  close BED;
+  close GFF;
+  close CSV;
 
-msg("Creating extra output files: BED GFF CSV TXT HTML");
-my $num_var=0;
-open TAB, '<', "$prefix.tab";
-while (<TAB>) {
-  chomp;
-  my @col = split m/\t/;
-  my($chr,$pos,$type,$ref,$alt,@evid) = @col;
-  my $header = $pos !~ m/^\d+$/;
-  print CSV join(',', map {
-    if (m/[,"\r\n]/) { (my $v = $_) =~ s/"/""/g; qq{"$v"} } else { $_ }
-  } @col), "\n";
-  my $TD = $header ? "TH" : "TD";
-  print HTML "<TR>\n", (map {
-    (my $v = $_) =~ s/&/&amp;/g; $v =~ s/</&lt;/g; $v =~ s/>/&gt;/g; "<$TD>$v</$TD>\n"
-  } @col), "</TR>\n";
-  next if $header;
-  my $end = $pos - 1 + length($ref);
-  print BED join("\t", $chr, $pos-1, $end),"\n";
-  (my $note = "$type $ref=>$alt @evid") =~ s/([%;=,&\t])/sprintf("%%%02X", ord($1))/ge;
-  print GFF join("\t", $chr, "$EXE:$VERSION", 'variation', $pos, $end, 
-                       '.', '.', '.', "Note=$note"),"\n";
-  $txt{"Variant-".uc($type)}++;
-  $num_var++;
+  #print HTML "<CAPTION>Found $num_var variants in $reference</CAPTION>\n";
+  print HTML "</TABLE>\n";
+  close HTML;
+
+  $txt{'VariantTotal'} = $num_var;
+
+  open TXT, '>', "$prefix.txt";
+  for my $key (sort keys %txt) {
+    print TXT join("\t", $key, $txt{$key}),"\n";
+  }
+  close TXT;
 }
-close TAB;
-close BED;
-close GFF;
-close CSV;
-
-#print HTML "<CAPTION>Found $num_var variants in $reference</CAPTION>\n";
-print HTML "</TABLE>\n";
-close HTML;
+else {
+  open TAB, '<', "$prefix.tab";
+  while (<TAB>) {
+    $num_var++ if $. > 1;
+  }
+  close TAB;
+}
 
 msg("Identified $num_var variants.");
-$txt{'VariantTotal'} = $num_var;
-
-open TXT, '>', "$prefix.txt";
-for my $key (sort keys %txt) {
-  print TXT join("\t", $key, $txt{$key}),"\n";
-}
-close TXT;
 
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
