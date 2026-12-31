@@ -350,12 +350,13 @@ $bwaopt .= qq{ -Y -M -R '\@RG\\tID:$rgid\\tSM:$rgid'};
 $bwaopt .= ' -p' if $peil;
 
 # -@ = _additional_ CPUs: https://github.com/tseemann/snippy/issues/276
-my $sort_cpus = max(1, int($cpus/2)); # we have a pipe, so spread out a bit
-my $sort_ram = "-m ".sprintf("%dM", 1000*$ram/$sort_cpus); # RAM per thread
-$sort_cpus = sprintf("--threads %d", $sort_cpus-1);  # this is EXTRA threads
+# samtools sort is a pipeline barrier, so sort/markdup/depth can use all $cpus
+my $sam_cpus = sprintf("--threads %d", $cpus - 1); # extra threads
+my $sort_ram = "-m ".sprintf("%dM", max(128, int(1000 * $ram / $cpus))); # RAM per thread
 my $sort_temp = "-T \Q$tmpdir\E";
-my $sortopt = "-l 0 $sort_temp $sort_cpus $sort_ram";
-my $sortopt_u = "-u $sort_temp $sort_cpus $sort_ram";
+my $sortopt = "-l 0 $sort_temp $sam_cpus $sort_ram";
+my $sortopt_u = "-u $sort_temp $sam_cpus $sort_ram";
+my $bam_fmt = $cleanup ? "-O bam,level=1" : "";
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
 # prepare logging & command runner
@@ -412,16 +413,14 @@ my @bam_cmd = (
   "mkdir -p $refdir/ref && gzip -c $refdir/ref.gff > $refdir/ref/genes.gff.gz",
   ( $nfeat > 0 ? "snpEff build -c $refdir/snpeff.config -dataDir . -gff3 ref" 
                : () ),
-  # make BAM
+  # make BAM (indexed inline with --write-index)
   ($bam ? "samtools addreplacerg -w -r 'ID:$rgid\\tSM:$rgid' -O SAM \Q$bam\E" : "bwa mem $bwaopt -t $cpus $refdir/ref.fa ".join(' ', map { "\Q$_\E" } @reads))
     ." | samclip --max $maxsoft --ref $refdir/ref.fa.fai"
-    .($ctgs ? " | samtools sort $sortopt"
+    .($ctgs ? " | samtools sort $sortopt --write-index -o $prefix.bam##idx##$prefix.bam.bai -"
             : ($bam ? " | samtools sort -n $sortopt_u" : "")
-             ." | samtools fixmate -m -u $sort_cpus - -"
+             ." | samtools fixmate -m -u - -"
              ." | samtools sort $sortopt_u"
-             ." | samtools markdup $sort_temp $sort_cpus -r -s - -")
-    ." > $prefix.bam",
-  "samtools index $prefix.bam",
+             ." | samtools markdup $sort_temp $sam_cpus -r -s $bam_fmt --write-index - $prefix.bam##idx##$prefix.bam.bai"),
 );
 
 run_cmd($_) for @bam_cmd;
@@ -523,8 +522,7 @@ if ($unmapped) {
 if ($report) {
   my $qbam = "$tmpdir/$EXE.$$.Q$mapqual.bam";
   push @cmd,
-    "samtools view -h -q $mapqual $prefix.bam | samtools sort $sortopt > \Q$qbam\E",
-    "samtools index \Q$qbam\E",
+    "samtools view -h -q $mapqual $prefix.bam | samtools sort $sortopt --write-index -o \Q$qbam\E##idx##\Q$qbam.bai\E -",
     "$BINDIR/snippy-vcf_report --cpus $cpus --bam \Q$qbam\E --ref $refdir/ref.fa --vcf $prefix.vcf > $prefix.report.txt",
     "rm -f \Q$qbam\E \Q$qbam.bai\E",
     ;
@@ -545,7 +543,7 @@ my $afa_fn = "$prefix.aligned.fa";
 msg("Generating reference aligned/masked FASTA relative to reference: $afa_fn");
 my %masked = %$subbed;
 open my $depth_fh, '-|', 'bash', '-o', 'pipefail', '-c',
-  "samtools depth $sort_cpus -aa -q $basequal -Q $mapqual -d 0 $prefix.bam | awk -F'\\t' '\$3 == 0 || \$3 < $mincov'"
+  "samtools depth $sam_cpus -aa -q $basequal -Q $mapqual -d 0 $prefix.bam | awk -F'\\t' '\$3 == 0 || \$3 < $mincov'"
   or err("Could not run samtools depth: $!");
 while (<$depth_fh>) {
   my($seqid, $pos, $cov) = split m/\t/;
