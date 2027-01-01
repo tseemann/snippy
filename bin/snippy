@@ -604,8 +604,8 @@ else {
       my %ikv = map { split m/=/, $_, 2 } grep { m/=/ } split m/;/, $info;
       my $svtype = $ikv{SVTYPE} // '';
       next unless $svtype eq 'DEL' || $svtype eq 'INS';
-      # Only merge sequence-resolved alleles (symbolic <INS> stays in $prefix.sv.vcf)
-      next unless $ref =~ m/^[ACGTNacgtn]+$/ && $alt =~ m/^[ACGTNacgtn]+$/;
+      # Only merge fully sequence-resolved alleles (symbolic or N-containing calls stay in $prefix.sv.vcf)
+      next unless $ref =~ m/^[ACGTacgt]+$/ && $alt =~ m/^[ACGTacgt]+$/;
       # Skip if within 20 bp of an existing FreeBayes call on the same contig
       my $near = 0;
       for my $p (@{ $fb_pos{$chr} || [] }) {
