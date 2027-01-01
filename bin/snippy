@@ -1035,7 +1035,6 @@ sub usage {
         "  $EXE [options] --outdir <dir> --ref <ref> --R1 <R1.fq.gz> --R2 <R2.fq.gz>\n",
         "  $EXE [options] --outdir <dir> --ref <ref> --long <ont.fq.gz>\n",
         "  $EXE [options] --outdir <dir> --ref <ref> --asm <genome.fa>\n",
-        "  $EXE [options] --outdir <dir> --ref <ref> --ctgs <contigs.fa>\n",
         "  $EXE [options] --outdir <dir> --ref <ref> --bam <reads.bam>\n",
         "";
 
@@ -1044,12 +1043,12 @@ sub usage {
       my $def = defined($_->{DEFAULT}) ? " (default '$_->{DEFAULT}')" : "";
       $def = ($_->{DEFAULT} ? ' (default ON)' : ' (default OFF)') if $_->{OPT} =~ m/!$/;
       my $opt = $_->{OPT};
-      $opt =~ s/\|.*(?=\=)//;  # hide 'alternative' legacy names
-      $opt =~ s/!$//;      # bool
-      $opt =~ s/=s$/ F/;   # string (or file)
-      $opt =~ s/=i$/ N/;   # int
-      $opt =~ s/=f$/ n.n/; # float
-      printf "  --%-14s %s%s\n", $opt, $_->{DESC}, $def;
+      $opt =~ s/\|.*(?=\=)//;   # hide 'alternative' legacy names
+      $opt =~ s/!$//;          # bool
+      $opt =~ s/=s$/ STR/;     # string (or file)
+      $opt =~ s/=i$/ INT/;     # int
+      $opt =~ s/=f$/ FLOAT/;   # float
+      printf "  --%-16s %s%s\n", $opt, $_->{DESC}, $def;
     }
     else {
       print "$_\n";
