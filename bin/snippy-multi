@@ -2,17 +2,22 @@
 use warnings;
 use strict;
 use FindBin;
+use lib "$FindBin::RealBin/../perl5";
+###LINE_FOR_BREW_CONDA###
+use Snippy::Version;
 use File::Basename;
 use Cwd 'abs_path';
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # Globals
 
+my $VERSION = Snippy::Version->version;
 my $EXE = $FindBin::RealScript;
 my $URL = "https://github.com/tseemann/snippy";
 
 @ARGV or show_help(1);
 $ARGV[0] =~ m/^--?h/i and show_help(0);
+$ARGV[0] =~ m/^--?v(?:ersion)?$/i and show_version();
 
 my $tabfn = shift @ARGV;
 -r $tabfn or err("Could not read isolate table file: $tabfn");
@@ -67,13 +72,18 @@ msg("Done.");
 
 #----------------------------------------------------------------------
 
+sub show_version {
+  print "$EXE $VERSION\n";
+  exit(0);
+}
+
 sub show_help {
   my($exit) = @_;
   $exit = 1 if not defined $exit;
   select STDERR if $exit;
   print map { "$_\n" } (
     "SYNOPSIS",
-    "  $EXE - Automatically run Snippy on a set of isolates",
+    "  $EXE $VERSION - Automatically run Snippy on a set of isolates",
     "USAGE",
     "  $EXE <isolates.tab> [snippy_options ...]",
     "ISOLATES",
