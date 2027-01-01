@@ -45,7 +45,7 @@ sub count_char {
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # Options
 
-my(@Options, $debug, $check, $noref, $aformat, $maxhap, $fuzzy,
+my(@Options, $debug, $check, $noref, $aformat, $maxhap, $fuzzy, $complex,
              $in_prefix, $out_prefix, $fasta, $bed,
              $gap_char, $mask_char);
 setOptions();
@@ -214,6 +214,34 @@ for my $dir (@ARGV) {
     # FIXME: should we be masking this in $seq{$id}{contig}<pos> ?
     if (@ref > $maxhap and @alt > $maxhap) {
       msg("Skipping: $id $chr $pos $ref $alt | both haplotypes > $maxhap bp") if $debug;
+      next;
+    }
+
+    if (@ref != @alt && @ref > 1 && @alt > 1) {
+      if ($complex) {
+        my($aref, $aalt) = nw_align(\@ref, \@alt);
+        my $rpos = $pos;
+        for my $i (0 .. $#$aref) {
+          my($r, $a) = ($aref->[$i], $aalt->[$i]);
+          if ($r eq '-') {
+            $nins++;
+          }
+          else {
+            if ($r ne $a) {
+              my $out_a = $a eq '-' ? $gap_char : $a;
+              $var{$chr}{$rpos}{$id} = $out_a;
+              $out_a eq $gap_char ? $ndel++ : $nsnp++;
+            }
+            $rpos++;
+          }
+        }
+      }
+      else {
+        for my $i (0 .. $#ref) {
+          $var{$chr}{$pos+$i}{$id} = $gap_char;
+        }
+        $ndel += scalar(@ref);
+      }
       next;
     }
 
@@ -449,6 +477,44 @@ sub wrn { msg("NOTICE:", @_); }
 sub err { msg("ERROR:", @_); exit(2); }
 
 #----------------------------------------------------------------------
+sub nw_align {
+  my($a, $b) = @_;
+  my($m, $n) = (scalar(@$a), scalar(@$b));
+  my($MATCH, $MISMATCH, $GAP) = (2, -1, -2);
+  my @S;
+  $S[0][$_] = $_ * $GAP for 0 .. $n;
+  $S[$_][0] = $_ * $GAP for 0 .. $m;
+  for my $i (1 .. $m) {
+    for my $j (1 .. $n) {
+      my $diag = $S[$i-1][$j-1] + ($a->[$i-1] eq $b->[$j-1] ? $MATCH : $MISMATCH);
+      my $up   = $S[$i-1][$j] + $GAP;
+      my $left = $S[$i][$j-1] + $GAP;
+      my $best = $diag;
+      $best = $up   if $up   > $best;
+      $best = $left if $left > $best;
+      $S[$i][$j] = $best;
+    }
+  }
+  my(@ra, @rb);
+  my($i, $j) = ($m, $n);
+  while ($i > 0 || $j > 0) {
+    if ($i > 0 && $j > 0 && $S[$i][$j] == $S[$i-1][$j-1] + ($a->[$i-1] eq $b->[$j-1] ? $MATCH : $MISMATCH)) {
+      push @ra, $a->[--$i];
+      push @rb, $b->[--$j];
+    }
+    elsif ($i > 0 && $S[$i][$j] == $S[$i-1][$j] + $GAP) {
+      push @ra, $a->[--$i];
+      push @rb, '-';
+    }
+    else {
+      push @ra, '-';
+      push @rb, $b->[--$j];
+    }
+  }
+  return ([reverse @ra], [reverse @rb]);
+}
+
+#----------------------------------------------------------------------
 # Option setting routines
 
 sub setOptions {
@@ -463,6 +529,7 @@ sub setOptions {
     {OPT=>"prefix=s",    VAR=>\$out_prefix, DEFAULT=>'core',  DESC=>"Output prefix"},
     {OPT=>"fuzzy=f",     VAR=>\$fuzzy,      DEFAULT=>0.95,    DESC=>"Soft-core fraction (>0 and <=1) for coresnpfilter"},
     {OPT=>"maxhap=i",    VAR=>\$maxhap,     DEFAULT=>100,     DESC=>"Largest haplotype to decompose"},
+    {OPT=>"complex!",    VAR=>\$complex,    DEFAULT=>0,       DESC=>"Align unequal-length complex variants with Needleman-Wunsch instead of masking"},
     {OPT=>"mask=s",      VAR=>\$bed,        DEFAULT=>'',      DESC=>"BED file of sites to mask"},
     {OPT=>"gap-char=s",  VAR=>\$gap_char,   DEFAULT=>'-',     DESC=>"Gap/deletion character"},
     {OPT=>"mask-char=s", VAR=>\$mask_char,  DEFAULT=>'X',     DESC=>"Masking character"},
