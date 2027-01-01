@@ -192,9 +192,9 @@ sub setOptions {
     {OPT=>"filter=s",      VAR=>\$set_filter,  DEFAULT=>'',    DESC=>"Set FILTER to this"},
   );
 
-  (!@ARGV) && (usage());
+  (!@ARGV) && (usage(1));
 
-  &GetOptions(map {$_->{OPT}, $_->{VAR}} @Options) || usage();
+  &GetOptions(map {$_->{OPT}, $_->{VAR}} @Options) || usage(1);
 
   # Now setup default values.
   foreach (@Options) {
@@ -205,15 +205,29 @@ sub setOptions {
 }
 
 sub usage {
-  print "SYNOPSIS\n  Convert MNP,COMPLEX into SNP and ignore INS,DEL\n";
-  print "USAGE\n";
-  print "  $EXE [options] in.vcf > out.vcf\n";
-  print "OPTIONS\n";
+  my($exitcode) = @_;
+  $exitcode = 0 if defined($exitcode) && $exitcode eq 'help';
+  $exitcode ||= 0;
+  select STDERR if $exitcode;
+
+  print "SYNOPSIS\n  $EXE $VERSION - Convert MNP,COMPLEX into SNP and ignore INS,DEL\n",
+        "USAGE\n",
+        "  $EXE [options] in.vcf > out.vcf\n",
+        "OPTIONS\n";
   foreach (@Options) {
-    printf "  --%-13s %s%s.\n",$_->{OPT},$_->{DESC},
-           defined($_->{DEFAULT}) ? " (default '$_->{DEFAULT}')" : "";
+    my $def = defined($_->{DEFAULT}) ? " (default '$_->{DEFAULT}')" : "";
+    $def = ($_->{DEFAULT} ? ' (default ON)' : ' (default OFF)')
+      if $_->{OPT} =~ m/!$/ && defined($_->{DEFAULT});
+    my $opt = $_->{OPT};
+    $opt =~ s/\|.*(?=\=)//;
+    $opt =~ s/[!+]$//;
+    $opt =~ s/=s$/ STR/;
+    $opt =~ s/=i$/ INT/;
+    $opt =~ s/=f$/ FLOAT/;
+    printf "  --%-16s %s%s\n", $opt, $_->{DESC}, $def;
   }
-  exit(0);
+  print "SOURCE\n  https://github.com/tseemann/snippy\n";
+  exit($exitcode);
 }
  
 #----------------------------------------------------------------------

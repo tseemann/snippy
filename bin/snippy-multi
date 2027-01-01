@@ -70,20 +70,21 @@ msg("Done.");
 sub show_help {
   my($exit) = @_;
   $exit = 1 if not defined $exit;
-  print STDERR map { "$_\n" } (
+  select STDERR if $exit;
+  print map { "$_\n" } (
     "SYNOPSIS",
-    "    Automatically run Snippy on a set of isolates",
+    "  $EXE - Automatically run Snippy on a set of isolates",
     "USAGE",
-    "    $EXE <isolates.tab> [snippy_options ...]",
+    "  $EXE <isolates.tab> [snippy_options ...]",
     "ISOLATES",
-    "    Tab separated file can take PE reads, SE reads, or contigs.",
-    "      <ID> <tab> <R1.f[ast]q[.gz]> <tab> <R2.f[ast]q[.gz]>",
-    "      <ID> <tab> <SE.f[ast]q[.gz]>",
-    "      <ID> <tab> <contigs.{fa,fasta,fna}[.gz]>",
-    "    Lines beginning with '#' will be ignored.",
-    "HOMEPAGE",
-    "    $URL",
-  );  
+    "  Tab separated file can take PE reads, SE reads, or assemblies:",
+    "    <ID> <tab> <R1.f[ast]q[.gz]> <tab> <R2.f[ast]q[.gz]>",
+    "    <ID> <tab> <SE.f[ast]q[.gz]>",
+    "    <ID> <tab> <assembly.{fa,fasta,fna}[.gz]>",
+    "  Lines beginning with '#' will be ignored.",
+    "SOURCE",
+    "  $URL",
+  );
   exit($exit);
 }
 

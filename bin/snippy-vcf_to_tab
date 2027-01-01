@@ -195,9 +195,9 @@ sub setOptions {
     {OPT=>"gff=s",     VAR=>\$gff,     DEFAULT=>'', DESC=>"GFF reference features"},
   );
 
-  (!@ARGV) && (usage());
+  (!@ARGV) && (usage(1));
 
-  &GetOptions(map {$_->{OPT}, $_->{VAR}} @Options) || usage();
+  &GetOptions(map {$_->{OPT}, $_->{VAR}} @Options) || usage(1);
 
   # Now setup default values.
   foreach (@Options) {
@@ -208,15 +208,29 @@ sub setOptions {
 }
 
 sub usage {
-  select STDERR;
-  print "SYNOPSIS\n  $EXE $VERSION - convert Snippy VCF into TSV with column breakdown\n";
-  print "USAGE\n  $EXE [options] --ref ref.fa [--gff ref.gff] --vcf snps.vcf > snp.tab\n";
-  print "OPTIONS\n";
+  my($exitcode) = @_;
+  $exitcode = 0 if defined($exitcode) && $exitcode eq 'help';
+  $exitcode ||= 0;
+  select STDERR if $exitcode;
+
+  print "SYNOPSIS\n  $EXE $VERSION - Convert Snippy VCF into TSV with column breakdown\n",
+        "USAGE\n",
+        "  $EXE [options] --ref ref.fa [--gff ref.gff] --vcf snps.vcf > snps.tab\n",
+        "OPTIONS\n";
   foreach (@Options) {
-    printf "  --%-13s %s%s.\n",$_->{OPT},$_->{DESC},
-           defined($_->{DEFAULT}) ? " (default '$_->{DEFAULT}')" : "";
+    my $def = defined($_->{DEFAULT}) ? " (default '$_->{DEFAULT}')" : "";
+    $def = ($_->{DEFAULT} ? ' (default ON)' : ' (default OFF)')
+      if $_->{OPT} =~ m/!$/ && defined($_->{DEFAULT});
+    my $opt = $_->{OPT};
+    $opt =~ s/\|.*(?=\=)//;
+    $opt =~ s/[!+]$//;
+    $opt =~ s/=s$/ STR/;
+    $opt =~ s/=i$/ INT/;
+    $opt =~ s/=f$/ FLOAT/;
+    printf "  --%-14s %s%s\n", $opt, $_->{DESC}, $def;
   }
-  exit(1);
+  print "SOURCE\n  https://github.com/tseemann/snippy\n";
+  exit($exitcode);
 }
  
 #----------------------------------------------------------------------
