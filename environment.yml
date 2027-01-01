@@ -2,20 +2,20 @@ channels:
   - conda-forge
   - bioconda
 dependencies:
-  - perl >=5.18.0
-  - perl-bioperl-core >=1.7.2
-  - bwa >=0.7.12
-  - minimap2
+  - perl >=5.26
+  - perl-bioperl-core >=1.7.8
+  - bwa >=0.7.17
+  - minimap2 >=2.31
   - samtools >=1.24
   - bcftools >=1.24
-  - bedtools
-  - freebayes >=1.1
-  - delly >=2.0
-  - vcflib
-  - snpEff >=4.3,<5
-  - core-snp-filter
-  - any2fasta
-  - samclip
-  - seqtk
-  - iqtree >=3
-  - parallel
+  - bedtools >=2.31
+  - freebayes >=1.3.6
+  - delly >=2.8
+  - vcflib >=1.0.15
+  - snpEff >=4.5,<5
+  - core-snp-filter >=0.2.0
+  - any2fasta >=1.0
+  - samclip >=1.0
+  - seqtk >=1.4
+  - iqtree >=3.0
+  - parallel >=20240101
