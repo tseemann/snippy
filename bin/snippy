@@ -121,6 +121,7 @@ msg("Treating reference as '$ref_fmt' format.");
 $targets and err("Option --targets has been removed in Snippy 5.7; filter snps.vcf afterwards instead, e.g. 'bcftools view -T regions.bed snps.vcf > filtered.vcf'");
 
 $cpus > 0 or err("Invalid --cpus $cpus");
+$ram > 0 or err("Invalid --ram $ram");
 msg("Will use $cpus CPU cores.");
 
 my $n_inputs = 0;
@@ -354,7 +355,7 @@ $bwaopt .= ' -p' if $peil;
 # -@ = _additional_ CPUs: https://github.com/tseemann/snippy/issues/276
 # samtools sort is a pipeline barrier, so sort/markdup/depth can use all $cpus
 my $sam_cpus = sprintf("--threads %d", $cpus - 1); # extra threads
-my $sort_ram = "-m ".sprintf("%dM", max(128, int(1000 * $ram / $cpus))); # RAM per thread
+my $sort_ram = "-m ".sprintf("%dM", max(128, int(($bam ? 375 : 750) * $ram / $cpus))); # RAM per thread (leave headroom for aligner / 2nd sort)
 my $sort_temp = "-T \Q$tmpdir\E";
 my $sortopt = "-l 0 $sort_temp $sam_cpus $sort_ram";
 my $sortopt_u = "-u $sort_temp $sam_cpus $sort_ram";
@@ -414,7 +415,7 @@ my @bam_cmd = (
   "ln -sf $refdir/ref.fa.fai .",
   # snpeff index
   "mkdir -p $refdir/ref && gzip -c $refdir/ref.gff > $refdir/ref/genes.gff.gz",
-  ( $nfeat > 0 ? "snpEff build -c $refdir/snpeff.config -dataDir . -gff3 ref" 
+  ( $nfeat > 0 ? "snpEff -Xmx${ram}g build -c $refdir/snpeff.config -dataDir . -gff3 ref" 
                : () ),
   # alignment (PAF for --asm, unclipped BAM indexed inline for all read/BAM modes)
   ($asm
@@ -625,7 +626,7 @@ else {
     unlink "$prefix.sv.raw.vcf";
 
     if ($nfeat > 0 && $n_sv_pass > 0) {
-      run_cmd("snpEff ann -noLog -noStats -no-downstream -no-upstream -no-utr -c $refdir/snpeff.config -dataDir . ref $sv_pass_fn > $prefix.sv.vcf");
+      run_cmd("snpEff -Xmx${ram}g ann -noLog -noStats -no-downstream -no-upstream -no-utr -c $refdir/snpeff.config -dataDir . ref $sv_pass_fn > $prefix.sv.vcf");
       unlink $sv_pass_fn;
     }
     else {
@@ -644,7 +645,7 @@ else {
 
 my @cmd = (
   # call consequences
-  ( $nfeat > 0 ? "snpEff ann -noLog -noStats -no-downstream -no-upstream -no-utr"
+  ( $nfeat > 0 ? "snpEff -Xmx${ram}g ann -noLog -noStats -no-downstream -no-upstream -no-utr"
                  ." -c $refdir/snpeff.config -dataDir . ref $prefix.filt.vcf > $prefix.vcf" 
                : "cp $prefix.filt.vcf $prefix.vcf" ),
   # prepare output files
