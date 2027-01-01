@@ -69,13 +69,10 @@ $ENV{PATH} = "$BINDIR:".$ENV{'PATH'};
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
 # check for needed exes
 
-my @req_exe = qw(bwa bcftools samtools java snpEff samclip seqtk
-                 parallel freebayes freebayes-parallel fasta_generate_regions.py 
-                 vcfstreamsort vcfuniq vcffirstheader gzip
+my @req_exe = qw(bwa minimap2 paftools.js bcftools samtools java snpEff samclip seqtk
+                 parallel freebayes freebayes-parallel fasta_generate_regions.py
+                 dysgu vcfstreamsort vcfuniq vcffirstheader gzip
                  snippy-vcf_to_tab snippy-vcf_report snippy-fasta_to_bed);
-push @req_exe, 'minimap2' if $long || $asm;
-push @req_exe, 'paftools.js' if $asm;
-push @req_exe, 'dysgu' if $sv && !$asm;
 for my $exe (@req_exe) {
   my($which) = qx(which $exe 2> /dev/null);
   $which or err("Can not find required '$exe' in PATH");
