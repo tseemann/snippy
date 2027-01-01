@@ -33,9 +33,6 @@ plas      619  complex GATC  AATA   GATC:28 AATA:0
 plas     3221  mnp     GA    CT     CT:39 CT:0      CDS   +                    ECO_p012  rep  hypothetical protein
 
 % snippy --cpus 16 --outdir CDC --ref Listeria.gbk --long ONT.fq.gz
-<cut>
-Results folder: CDC
-Done.
 
 % snippy --outdir NSA --ref Listeria.gbk --asm spades.fasta
 
