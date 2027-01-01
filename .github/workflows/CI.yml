@@ -50,3 +50,9 @@ jobs:
 
       - name: Big test
         run: make -C test
+
+      - name: BATS test suite
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bats
+          bats --timing test/test.sh
