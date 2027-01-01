@@ -29,9 +29,7 @@ Done.
 
 % ls mysnps
 snps.aligned.fa snps.bam snps.bam.bai snps.log snps.raw.vcf snps.sv.vcf snps.tab snps.vcf reference/
-```
 
-```
 % head -5 mysnps/snps.tab
 CHROM  POS     TYPE    REF   ALT    EVIDENCE        FTYPE STRAND NT_POS AA_POS LOCUS_TAG GENE PRODUCT EFFECT
 chr      5958  snp     A     G      G:44 A:0        CDS   +      41/600 13/200 ECO_0001  dnaA replication protein DnaA missense_variant c.548A>C p.Lys183Thr
@@ -51,28 +49,16 @@ core.aln core.full.aln core.tab core.txt core.vcf
 
 # Installation
 
-## Conda
 Install [Bioconda](https://bioconda.github.io/user/install.html) then:
-```
+```sh
 conda install -c conda-forge -c bioconda snippy
-```
-
-## Check installation
-Ensure you have the desired version:
-```
 snippy --version
-```
-Check that all dependencies are installed and working:
-```
 snippy --check
 ```
 
 # Calling variants
 
 ## Input Requirements
-
-You must provide a reference genome (`--ref`), an output directory (`--outdir`),
-and **one** of the read/assembly input types below.
 
 ### Reference
 
@@ -110,39 +96,44 @@ Option | Aliases | Data type | File format
 
 Extension | Description
 ----------|--------------
-.tab | A simple [tab-separated](http://en.wikipedia.org/wiki/Tab-separated_values) summary of all the variants
-.vcf | The final annotated variants in [VCF](http://en.wikipedia.org/wiki/Variant_Call_Format) format
-.sv.vcf | Large indels and structural variants called by `dysgu` (disable with `--nosv`)
-.bam | The alignments in [BAM](http://en.wikipedia.org/wiki/SAMtools) format. Includes unmapped, multimapping reads. Excludes duplicates.
-.bam.bai | Index for the .bam file
-.log | A log file with the commands run and their outputs
-.aligned.fa | A version of the reference but with `-` at position with `depth=0` and `N` for `0 < depth < --mincov` (**does not have variants**)
-.raw.vcf | The unfiltered variant calls from Freebayes
+`.tab` | A simple [tab-separated](http://en.wikipedia.org/wiki/Tab-separated_values) summary of all the variants
+`.vcf` | The final annotated variants in [VCF](http://en.wikipedia.org/wiki/Variant_Call_Format) format
+`.bam` | The alignments in [BAM](http://en.wikipedia.org/wiki/SAMtools) format. Includes unmapped, multimapping reads. Excludes duplicates.
+`.bam.bai` | Index for the .bam file
+`.log` | A log file with the commands run and their outputs
+`.aligned.fa` | A version of the reference but with `-` at position with `depth=0` and `N` for `0 < depth < --mincov` (**does not have variants**)
+`.raw.vcf` | The unfiltered variant calls from Freebayes
+
+### v5.x only
+
+Extension | Description
+----------|--------------
+`.sv.vcf` | Large indels and structural variants called by `dysgu` (disable with `--nosv`)
 
 ### Up to v4 + v5 with `--all-files`
 
 Extension | Description
 ----------|--------------
-.txt | Summary statistics of the Snippy run and variant counts
-.csv | A [comma-separated](http://en.wikipedia.org/wiki/Comma-separated_values) version of the .tab file
-.html | A [HTML](http://en.wikipedia.org/wiki/HTML) version of the .tab file
-.bed | The variants in [BED](http://genome.ucsc.edu/FAQ/FAQformat.html#format1) format
-.gff | The variants in [GFF3](http://www.sequenceontology.org/gff3.shtml) format
-.filt.vcf | The filtered variant calls from Freebayes
-.subs.vcf | Substitution-only variants extracted from `.filt.vcf`
-.consensus.fa | A version of the reference genome with *all* variants instantiated
-.consensus.subs.fa | A version of the reference genome with *only substitution* variants instantiated
-.aligned.fa.bed | BED mask of low/zero coverage and heterozygous sites used for consensus
-.vcf.gz | Compressed .vcf file via [BGZIP](http://blastedbio.blogspot.com.au/2011/11/bgzf-blocked-bigger-better-gzip.html)
-.vcf.gz.csi | Index for the .vcf.gz via `bcftools index`
+`.txt` | Summary statistics of the Snippy run and variant counts
+`.csv` | A [comma-separated](http://en.wikipedia.org/wiki/Comma-separated_values) version of the .tab file
+`.html` | A [HTML](http://en.wikipedia.org/wiki/HTML) version of the .tab file
+`.bed` | The variants in [BED](http://genome.ucsc.edu/FAQ/FAQformat.html#format1) format
+`.gff` | The variants in [GFF3](http://www.sequenceontology.org/gff3.shtml) format
+`.filt.vcf` | The filtered variant calls from Freebayes
+`.subs.vcf` | Substitution-only variants extracted from `.filt.vcf`
+`.consensus.fa` | A version of the reference genome with *all* variants instantiated
+`.consensus.subs.fa` | A version of the reference genome with *only substitution* variants instantiated
+`.aligned.fa.bed` | BED mask of low/zero coverage and heterozygous sites used for consensus
+`.vcf.gz` | Compressed .vcf file via [BGZIP](http://blastedbio.blogspot.com.au/2011/11/bgzf-blocked-bigger-better-gzip.html)
+`.vcf.gz.csi` | Index for the .vcf.gz via `bcftools index`
 
 ### Up to v3.x only
 
 Extension | Description
 ----------|--------------
-.vcf.gz.tbi | Index for the .vcf.gz via [TABIX](http://bioinformatics.oxfordjournals.org/content/27/5/718.full)
-.depth.gz | Output of `samtools depth -aa` for the `.bam` file
-.depth.gz.tbi | Index for the `.depth.gz` file
+`.vcf.gz.tbi` | Index for the .vcf.gz via [TABIX](http://bioinformatics.oxfordjournals.org/content/27/5/718.full)
+`.depth.gz` | Output of `samtools depth -aa` for the `.bam` file
+`.depth.gz.tbi` | Index for the `.depth.gz` file
 
 ## Columns in the TAB/CSV/HTML formats
 
@@ -176,11 +167,11 @@ EFFECT | The `snpEff` annotated consequence of this variant (ANN tag in .vcf)
 
 Type | Name | Example
 -----|------|-------------
-snp  | Single Nucleotide Polymorphism |  A => T
-mnp  | Multiple Nucleotide Polymorphism | GC => AT
-ins  | Insertion | ATT => AGTT
-del  | Deletion | ACGG => ACG
-complex | Combination of snp/mnp | ATTC => GTTA
+`snp` | Single Nucleotide Polymorphism | A => T
+`mnp` | Multiple Nucleotide Polymorphism | GC => AT
+`ins` | Insertion | ATT => AGTT
+`del` | Deletion | ACGG => ACG
+`complex` | Combination of snp/mnp | ATTC => GTTA
 
 ### Structural variants (`snps.sv.vcf`)
 
@@ -314,13 +305,13 @@ core genome SNP alignment files `core.*`.
 
 Extension | Description
 ----------|--------------
-.aln | A core SNP alignment in FASTA format (filtered with `coresnpfilter`)
-.full.aln | A whole genome SNP alignment (includes invariant sites)
-.tab | Tab-separated columnar list of **core** SNP sites with alleles but NO annotations
-.vcf | Multi-sample VCF file with genotype `GT` tags for all discovered alleles
-.txt | Tab-separated columnar list of alignment/core-size statistics
-.ref.fa | FASTA version/copy of the `--ref`
-.self_mask.bed | BED file generated if `--mask auto` is used.
+`.aln` | A core SNP alignment in FASTA format (filtered with `coresnpfilter`)
+`.full.aln` | A whole genome SNP alignment (includes invariant sites)
+`.tab` | Tab-separated columnar list of **core** SNP sites with alleles but NO annotations
+`.vcf` | Multi-sample VCF file with genotype `GT` tags for all discovered alleles
+`.txt` | Tab-separated columnar list of alignment/core-size statistics
+`.ref.fa` | FASTA version/copy of the `--ref`
+`.self_mask.bed` | BED file generated if `--mask auto` is used.
 
 ## Columns in `core.txt`
 
@@ -408,27 +399,23 @@ snippy --targets sites.bed ...
 
 ## Finding SNPs between contigs
 
-Sometimes one of your samples is only available as contigs, without
-corresponding FASTQ reads. You can still use these contigs with Snippy
-to find variants against a reference. It does this by shredding the contigs
-into 250 bp single-end reads at `2 × --mincov` uniform coverage.
-
-To use this feature, instead of providing `--R1` and `--R2` you use the
-`--ctgs` option with the contigs file:
+Sometimes one of your samples is only available as contigs or a draft assembly,
+without corresponding FASTQ reads. You can still use these assemblies with
+Snippy to find variants against a reference using the `--asm` (alias
+`--assembly`) option, which aligns the assembly directly with `minimap2 -cx asm5`
+and calls variants (including large indels) with `paftools.js`:
 
 ```
 % ls
-ref.gbk mutant.fasta
+ref.gbk mut1.fasta mut2.fasta
 
-% snippy --outdir mut1 --ref ref.gbk --ctgs mut1.fasta
-Shredding mut1.fasta into pseudo-reads.
+% snippy --outdir mut1 --ref ref.gbk --asm mut1.fasta
 Identified 257 variants.
 
-% snippy --outdir mut2 --ref ref.gbk --ctgs mut2.fasta
-Shredding mut2.fasta into pseudo-reads.
+% snippy --outdir mut2 --ref ref.gbk --asm mut2.fasta
 Identified 413 variants.
 
-% snippy-core mut1 mut2 
+% snippy-core mut1 mut2
 Found 129 core SNPs from 541 variant sites.
 
 % ls
@@ -436,61 +423,10 @@ core.aln core.full.aln ...
 ```
 
 This output folder is completely compatible with `snippy-core` so you can
-mix FASTQ and contig based `snippy` output folders to produce alignments.
+mix FASTQ and assembly based `snippy` output folders to produce alignments.
 
-Alternatively, you can use `--asm` (alias `--assembly`) to align an assembly
-directly with `minimap2 -cx asm5` and call variants with `paftools.js`:
-
-```
-% snippy --outdir mut1 --ref ref.gbk --asm mut1.fasta
-```
-
-`--asm` is much faster than `--ctgs`, natively calls large indels without
-shredding, and produces the same `snippy-core`-compatible output files.
-
-## Correcting assembly errors
-
-The _de novo_ assembly process attempts to reconstruct the reads into the original 
-DNA sequences they were derived from. These reconstructed sequences are called 
-_contigs_ or _scaffolds_. For various reasons, small errors can be introduced into
-the assembled contigs which are not supported by the original reads used in the 
-assembly process.
-
-A common strategy is to align the reads back to the contigs to check for discrepancies.
-These errors appear as variants (SNPs and indels). If we can _reverse_ these variants
-then we can "correct" the contigs to match the evidence provided by the original reads.
-Obviously this strategy can go wrong if one is not careful about _how_ the read alignment
-is performed and which variants are accepted.
-
-Snippy is able to help with this contig correction process. With `--all-files`, it
-produces a `snps.consensus.fa` FASTA file which is the `ref.fa` input file provided
-but with the discovered variants in `snps.vcf` applied!
-
-However, Snippy is not perfect and sometimes finds questionable variants. Typically
-you would make a copy of `snps.vcf` (let's call it `corrections.vcf`) and remove those
-lines corresponding to variants we don't trust. For example, when correcting Roche 454
-and PacBio SMRT contigs, we primarily expect to find homopolymer errors and hence
-expect to see `ins` more than `snp` type variants. 
-
-In this case you need to run the correcting process manually using these steps:
-
-```
-% cd snippy-outdir
-% cp snps.vcf corrections.vcf
-% $EDITOR corrections.vcf
-% bcftools view -Oz -o corrections.vcf.gz corrections.vcf
-% bcftools index corrections.vcf.gz
-% bcftools consensus -f ref.fa corrections.vcf.gz > corrected.fa
-```
-
-You may wish to _iterate_ this process by using `corrected.fa` as a new `--ref` for
-a repeated run of Snippy. Sometimes correcting one error allows BWA to align things
-it couldn't before, and new errors are uncovered.
-
-Snippy may not be the best way to correct assemblies - you should consider
-dedicated tools such as [PILON](http://www.broadinstitute.org/software/pilon/) 
-or [iCorn2](http://icorn.sourceforge.net/), or adjust the 
-Quiver parameters (for Pacbio data).
+*(The legacy `--ctgs` option is also still supported and shreds contigs into
+250 bp synthetic reads at `2 × --mincov` uniform coverage.)*
 
 ## Unmapped Reads
 
