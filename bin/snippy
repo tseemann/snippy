@@ -678,7 +678,7 @@ if ($unmapped) {
 if ($report) {
   my $qbam = "$tmpdir/$EXE.$$.Q$mapqual.bam";
   push @cmd,
-    "samtools view -h -q $mapqual $prefix.bam | samtools sort $sortopt --write-index -o \Q$qbam\E##idx##\Q$qbam.bai\E -",
+    "samtools view -b -q $mapqual $sam_cpus -O bam,level=1 --write-index -o \Q$qbam\E##idx##\Q$qbam.bai\E $prefix.bam",
     "$BINDIR/snippy-vcf_report --cpus $cpus --bam \Q$qbam\E --ref $refdir/ref.fa --vcf $prefix.vcf > $prefix.report.txt",
     "rm -f \Q$qbam\E \Q$qbam.bai\E",
     ;
