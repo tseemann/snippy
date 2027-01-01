@@ -413,9 +413,8 @@ my @bam_cmd = (
   "mkdir -p $refdir/ref && gzip -c $refdir/ref.gff > $refdir/ref/genes.gff.gz",
   ( $nfeat > 0 ? "snpEff build -c $refdir/snpeff.config -dataDir . -gff3 ref" 
                : () ),
-  # make BAM (indexed inline with --write-index)
-  ($bam ? "samtools addreplacerg -w -r 'ID:$rgid\\tSM:$rgid' -O SAM \Q$bam\E" : "bwa mem $bwaopt -t $cpus $refdir/ref.fa ".join(' ', map { "\Q$_\E" } @reads))
-    ." | samclip --max $maxsoft --ref $refdir/ref.fa.fai"
+  # make unclipped BAM (indexed inline with --write-index)
+  ($bam ? "samtools addreplacerg -w -r 'ID:$rgid\\tSM:$rgid' -u \Q$bam\E" : "bwa mem $bwaopt -t $cpus $refdir/ref.fa ".join(' ', map { "\Q$_\E" } @reads))
     .($ctgs ? " | samtools sort $sortopt --write-index -o $prefix.bam##idx##$prefix.bam.bai -"
             : ($bam ? " | samtools sort -n $sortopt_u" : "")
              ." | samtools fixmate -m -u - -"
@@ -477,10 +476,16 @@ my $qfrac = '(FMT/QA[*:0])/(FMT/QA[*:0]+FMT/QR)';
 my $bcf_filter = qq{FMT/GT="1/1" && QUAL>=$minqual && FMT/DP>=$mincov};
 $bcf_filter .= qq{ && $qfrac>=$minfrac} if $minfrac > 0;
 
+my $clipbam = "$tmpdir/$EXE.$$.clipped.bam";
 my @cmd = (
+  # build temporary samclip+MAPQ-filtered BAM for freebayes (preserves sort order, no re-sort)
+  "samtools view -h -q $mapqual $sam_cpus $prefix.bam"
+    ." | samclip --max $maxsoft --ref $refdir/ref.fa.fai"
+    ." | samtools view -b $sam_cpus -O bam,level=1 --write-index -o \Q$clipbam\E##idx##\Q$clipbam.bai\E -",
   # call variants
   "fasta_generate_regions.py $refdir/ref.fa.fai $chunk_size > $refdir/ref.txt",
-  "freebayes-parallel $refdir/ref.txt $cpus $fbopt -f $refdir/ref.fa $prefix.bam > $prefix.raw.vcf",
+  "freebayes-parallel $refdir/ref.txt $cpus $fbopt -f $refdir/ref.fa \Q$clipbam\E > $prefix.raw.vcf",
+  "rm -f \Q$clipbam\E \Q$clipbam.bai\E",
   # only keep homozygous, trim unused alt alleles, normalize REF/ALT and remove most tags
   "bcftools view --trim-alt-alleles $prefix.raw.vcf ".
    " | bcftools view --include '$bcf_filter' -".
