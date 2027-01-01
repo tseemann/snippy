@@ -36,7 +36,7 @@ plas     3221  mnp     GA    CT     CT:39 CT:0      CDS   +                    m
 
 % snippy --outdir NSA --ref Listeria.gbk --asm spades.fasta
 
-% snippy-core --fuzzy 0.95 FDA/ CDC/ NSA/
+% snippy-core --ref Listeria.gbk --fuzzy 0.95 FDA/ CDC/ NSA/
 Loaded 3 SNP tables.
 Found 2814 core SNPs from 96615 SNPs.
 
@@ -370,9 +370,6 @@ or recombination-removal tool:
   genes cause false positives, or masking phage regions. A `--mask` BED file
   for *M.tb* is provided with Snippy at `etc/Mtb_NC_000962.3_mask.bed`.
   It is derived from the XLSX file from https://gph.niid.go.jp/tgs-tb/
-* If you use the `snippy --cleanup` option the reference files will be deleted.
-  This means `snippy-core` cannot "auto-find" the reference. In this case you
-  simply use `snippy-core --ref REF` to provide the reference in FASTA format.
 
 # Advanced usage
 
@@ -410,7 +407,7 @@ Identified 257 variants.
 % snippy --outdir mut2 --ref ref.gbk --asm mut2.fasta
 Identified 413 variants.
 
-% snippy-core mut1 mut2
+% snippy-core --ref ref.gbk mut1 mut2
 Found 129 core SNPs from 541 variant sites.
 
 % ls
