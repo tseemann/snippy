@@ -427,7 +427,7 @@ my @bam_cmd = (
     : $long
       ? "minimap2 -ax lr:hq -Y --secondary=no -R '\@RG\\tID:$rgid\\tSM:$rgid' -t $cpus $refdir/ref.fa \Q$reads[0]\E"
         ." | samtools sort $sort_temp $sam_cpus $sort_ram $bam_fmt --write-index -o $prefix.bam##idx##$prefix.bam.bai -"
-      : ($bam ? "samtools addreplacerg -w -r 'ID:$rgid\\tSM:$rgid' -u \Q$bam\E" : "bwa mem $bwaopt -t $cpus $refdir/ref.fa ".join(' ', map { "\Q$_\E" } @reads))
+      : ($bam ? "samtools addreplacerg --reference $refdir/ref.fa -w -r 'ID:$rgid\\tSM:$rgid' -u \Q$bam\E" : "bwa mem $bwaopt -t $cpus $refdir/ref.fa ".join(' ', map { "\Q$_\E" } @reads))
         .($ctgs ? " | samtools sort $sortopt --write-index -o $prefix.bam##idx##$prefix.bam.bai -"
                 : ($bam ? " | samtools sort -n $sortopt_u" : "")
                  ." | samtools fixmate -m -u - -"
@@ -987,7 +987,7 @@ sub setOptions {
     {OPT=>"asm|assembly=s",  VAR=>\$asm,  DEFAULT=>'', DESC=>"Genome assembly FASTA (fast minimap2 -x asm5 + paftools.js)"},
     {OPT=>"long|ont=s",  VAR=>\$long, DEFAULT=>'', DESC=>"High-quality long reads (ONT R10.4+ SUP / PacBio HiFi)"},
     {OPT=>"peil=s",  VAR=>\$peil, DEFAULT=>'', DESC=>"Reads, paired-end R1/R2 interleaved"},
-    {OPT=>"bam=s",  VAR=>\$bam, DEFAULT=>'', DESC=>"Use this BAM file instead of aligning reads"},
+    {OPT=>"bam=s",  VAR=>\$bam, DEFAULT=>'', DESC=>"Use this BAM/CRAM/SAM file instead of aligning reads"},
     {OPT=>"targets=s",  VAR=>\$targets, DEFAULT=>'', DESC=>"Only call SNPs from this BED file"},
     {OPT=>"subsample=f",  VAR=>\$subsample, DEFAULT=>1, DESC=>"Subsample FASTQ to this proportion"},
     'OUTPUT',

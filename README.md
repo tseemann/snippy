@@ -90,7 +90,7 @@ Option | Data type | File format
 `--long` | High-accuracy long reads (ONT R10.4+ SUP, PacBio HiFi) | FASTQ or FASTA (`.gz` supported)
 `--asm` | Assembled genome / contigs (fast `minimap2` + `paftools.js` alignment) | FASTA (`.gz` supported)
 `--ctgs` | Assembled genome / contigs (shredded into 250 bp synthetic reads) | FASTA (`.gz` supported)
-`--bam` | Pre-aligned reads mapped to the same `--ref` (skips alignment) | BAM
+`--bam` | Pre-aligned reads mapped to the same `--ref` (skips alignment) | BAM, CRAM, or SAM
 
 ## Output Files
 
