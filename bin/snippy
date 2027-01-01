@@ -47,7 +47,7 @@ my @CMDLINE = ($0, @ARGV);
 
 my(@Options, $quiet, $check, $force, $outdir, $prefix,
              $reference, $cpus, $tmpdir, $ram,
-             $bam, $pe1, $pe2, $se, $peil, $ctgs, $long, $unmapped, $subsample,
+             $bam, $pe1, $pe2, $se, $peil, $ctgs, $asm, $long, $unmapped, $subsample,
              $report, $mapqual, $basequal, $maxsoft, $minqual,
              $mincov, $minfrac, $rgid, $bwaopt, $fbopt, $targets,
              $cleanup, $all_files, $sv);
@@ -73,8 +73,9 @@ my @req_exe = qw(bwa bcftools samtools java snpEff samclip seqtk
                  parallel freebayes freebayes-parallel fasta_generate_regions.py 
                  vcfstreamsort vcfuniq vcffirstheader gzip
                  snippy-vcf_to_tab snippy-vcf_report snippy-fasta_to_bed);
-push @req_exe, 'minimap2' if $long;
-push @req_exe, 'dysgu' if $sv;
+push @req_exe, 'minimap2' if $long || $asm;
+push @req_exe, 'paftools.js' if $asm;
+push @req_exe, 'dysgu' if $sv && !$asm;
 for my $exe (@req_exe) {
   my($which) = qx(which $exe 2> /dev/null);
   $which or err("Can not find required '$exe' in PATH");
@@ -133,17 +134,19 @@ $n_inputs++ if $pe1 || $pe2;
 $n_inputs++ if $se;
 $n_inputs++ if $peil;
 $n_inputs++ if $ctgs;
+$n_inputs++ if $asm;
 $n_inputs++ if $long;
 $n_inputs++ if $bam;
 $n_inputs == 0
-  and err("No read files specified. Use --R1/--R2 or --se or --peil or --ctgs or --long or --bam");
+  and err("No read files specified. Use --R1/--R2 or --se or --peil or --ctgs or --asm or --long or --bam");
 $n_inputs > 1
-  and err("Can not mix read file types. Either (1) --R1/--R2 (2) --se (3) --peil (4) --ctgs (5) --long (6) --bam");
+  and err("Can not mix read file types. Either (1) --R1/--R2 (2) --se (3) --peil (4) --ctgs (5) --asm (6) --long (7) --bam");
 ($pe1 xor $pe2)
   and err("Both --R1 and --R2 must be specified for paired-end reads");
 
 ($subsample > 0 && $subsample <= 1) or err("Option --subsample $subsample must be between 0 and 1");
-($subsample < 1 && ($bam || $ctgs)) and err("Option --subsample can not be used with --bam or --ctgs");
+($subsample < 1 && ($bam || $ctgs || $asm)) and err("Option --subsample can not be used with --bam, --ctgs, or --asm");
+($asm && ($report || $unmapped)) and err("Options --report and --unmapped can not be used with --asm (no BAM produced)");
 
 $maxsoft >= 0 or err("--maxsoft must be a non-negative integer");
 $mincov >= 0 or err("--mincov must be >= 0");
@@ -156,7 +159,7 @@ if ($bam) {
   msg("Using BAM file '$bam' instead of aligning reads.");
 }
 else {
-  for my $readfn ($pe1, $pe2, $se, $peil, $ctgs, $long) {
+  for my $readfn ($pe1, $pe2, $se, $peil, $ctgs, $asm, $long) {
     next unless $readfn;
     -r $readfn or err("Can not read sequence file: $readfn");
     push @reads, abs_path($readfn);
@@ -405,11 +408,12 @@ sub consensus_commands {
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
 # Phase 1: reference prep + alignment / BAM creation
 
+my $asm_paf = "$tmpdir/$EXE.$$.asm.paf";
 my @bam_cmd = (
   @pre_cmd,
   # reference prep
   "samtools faidx $refdir/ref.fa",
-  ( $bam || $long ? () : "bwa index $refdir/ref.fa" ),
+  ( $bam || $long || $asm ? () : "bwa index $refdir/ref.fa" ),
   "mkdir -p $refdir/genomes && cp -f $refdir/ref.fa $refdir/genomes/ref.fa",
   "ln -sf $refdir/ref.fa .",
   "ln -sf $refdir/ref.fa.fai .",
@@ -417,16 +421,18 @@ my @bam_cmd = (
   "mkdir -p $refdir/ref && gzip -c $refdir/ref.gff > $refdir/ref/genes.gff.gz",
   ( $nfeat > 0 ? "snpEff build -c $refdir/snpeff.config -dataDir . -gff3 ref" 
                : () ),
-  # make unclipped BAM (indexed inline with --write-index)
-  ($long
-    ? "minimap2 -ax lr:hq -Y --secondary=no -R '\@RG\\tID:$rgid\\tSM:$rgid' -t $cpus $refdir/ref.fa \Q$reads[0]\E"
-      ." | samtools sort $sort_temp $sam_cpus $sort_ram $bam_fmt --write-index -o $prefix.bam##idx##$prefix.bam.bai -"
-    : ($bam ? "samtools addreplacerg -w -r 'ID:$rgid\\tSM:$rgid' -u \Q$bam\E" : "bwa mem $bwaopt -t $cpus $refdir/ref.fa ".join(' ', map { "\Q$_\E" } @reads))
-      .($ctgs ? " | samtools sort $sortopt --write-index -o $prefix.bam##idx##$prefix.bam.bai -"
-              : ($bam ? " | samtools sort -n $sortopt_u" : "")
-               ." | samtools fixmate -m -u - -"
-               ." | samtools sort $sortopt_u"
-               ." | samtools markdup $sort_temp $sam_cpus -r -s $bam_fmt --write-index - $prefix.bam##idx##$prefix.bam.bai")),
+  # alignment (PAF for --asm, unclipped BAM indexed inline for all read/BAM modes)
+  ($asm
+    ? "minimap2 -cx asm5 --cs -t $cpus $refdir/ref.fa \Q$reads[0]\E | sort -k6,6 -k8,8n > \Q$asm_paf\E"
+    : $long
+      ? "minimap2 -ax lr:hq -Y --secondary=no -R '\@RG\\tID:$rgid\\tSM:$rgid' -t $cpus $refdir/ref.fa \Q$reads[0]\E"
+        ." | samtools sort $sort_temp $sam_cpus $sort_ram $bam_fmt --write-index -o $prefix.bam##idx##$prefix.bam.bai -"
+      : ($bam ? "samtools addreplacerg -w -r 'ID:$rgid\\tSM:$rgid' -u \Q$bam\E" : "bwa mem $bwaopt -t $cpus $refdir/ref.fa ".join(' ', map { "\Q$_\E" } @reads))
+        .($ctgs ? " | samtools sort $sortopt --write-index -o $prefix.bam##idx##$prefix.bam.bai -"
+                : ($bam ? " | samtools sort -n $sortopt_u" : "")
+                 ." | samtools fixmate -m -u - -"
+                 ." | samtools sort $sortopt_u"
+                 ." | samtools markdup $sort_temp $sam_cpus -r -s $bam_fmt --write-index - $prefix.bam##idx##$prefix.bam.bai")),
 );
 
 run_cmd($_) for @bam_cmd;
@@ -434,7 +440,7 @@ run_cmd($_) for @bam_cmd;
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
 # Auto-select --mincov from chromosomal median depth when --mincov 0 (AUTO)
 
-if ($mincov == 0) {
+if ($mincov == 0 && !$asm) {
   if ($ctgs) {
     $mincov = 10;
     msg("Auto-selected --mincov $mincov (contigs mode)");
@@ -465,114 +471,152 @@ if ($mincov == 0) {
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
 # Phase 2: variant calling, filtering, annotation, consensus
 
-# the goal of this is to find as many non-reference sites as possible
-# including both real SNPs - good quality 1/1 genotypes
-# as well as dodgy areas with mixtures such as het 0/1,1/2 etc.
-# so we are permissive here, and filter later
-# - we can filter on $mincov because later samtools depth will
-#   replace any sites 0 < mincov < DP with 'N', and 0 with '-'.
-
-my $fb_long = $long ? "-F 0.2 --use-best-n-alleles 4 --limit-coverage 200" : "-F 0.05";
-$fbopt = "-p 2 -P 0 -C 2 $fb_long --min-coverage $mincov".
-         " --min-repeat-entropy 1.0 -q $basequal -m $mapqual --strict-vcf ".
-         " $fbopt";  # append --fbopt from command line to override previous
-$fbopt .= " --targets \Q$targets\E" if $targets;
-
-# rules to extract good variants from the above freebayes
-# Use base-quality-weighted allele fraction QA/(QA+QR) for both SNPs and indels
 my $qfrac = '(FMT/QA[*:0])/(FMT/QA[*:0]+FMT/QR)';
-my $bcf_filter = qq{FMT/GT="1/1" && QUAL>=$minqual && FMT/DP>=$mincov};
-$bcf_filter .= qq{ && $qfrac>=$minfrac} if $minfrac > 0;
 
-my $clipbam = "$tmpdir/$EXE.$$.clipped.bam";
-my $fb_bam = $long ? "$prefix.bam" : "\Q$clipbam\E";
-my @call_cmd = (
-  # build temporary samclip+MAPQ-filtered BAM for freebayes (skipped for --long reads)
-  ( $long ? () :
-    "samtools view -h -q $mapqual $sam_cpus $prefix.bam"
-      ." | samclip --max $maxsoft --ref $refdir/ref.fa.fai"
-      ." | samtools view -b $sam_cpus -O bam,level=1 --write-index -o \Q$clipbam\E##idx##\Q$clipbam.bai\E -" ),
-  # call variants
-  "fasta_generate_regions.py $refdir/ref.fa.fai $chunk_size > $refdir/ref.txt",
-  "freebayes-parallel $refdir/ref.txt $cpus $fbopt -f $refdir/ref.fa $fb_bam > $prefix.raw.vcf",
-  ( $long ? () : "rm -f \Q$clipbam\E \Q$clipbam.bai\E" ),
-  # only keep homozygous, trim unused alt alleles, normalize REF/ALT and remove most tags
-  "bcftools view --trim-alt-alleles $prefix.raw.vcf ".
-   " | bcftools view --include '$bcf_filter' -".
-   " | bcftools norm -f $refdir/ref.fa -".
-   " | bcftools annotate --remove '$KEEP_VCF_TAGS' > $prefix.filt.vcf",
-);
-
-if ($sv) {
-  my $dysgu_wd = "$tmpdir/$EXE.$$.dysgu";
-  my $dysgu_cpus = min(4, $cpus);
-  my $dysgu_mode = $long ? '--mode nanopore-r10'
-                 : ($se || $ctgs) ? '--mode pe --paired False'
-                 : '--mode pe';
-  push @call_cmd,
-    "rm -rf \Q$dysgu_wd\E",
-    "dysgu run -p $dysgu_cpus $dysgu_mode --diploid False $refdir/ref.fa \Q$dysgu_wd\E $prefix.bam -o $prefix.sv.raw.vcf",
-    "rm -rf \Q$dysgu_wd\E",
-    ( $nfeat > 0
-      ? "bcftools view -f PASS $prefix.sv.raw.vcf | snpEff ann -noLog -noStats -no-downstream -no-upstream -no-utr -c $refdir/snpeff.config -dataDir . ref - > $prefix.sv.vcf"
-      : "bcftools view -f PASS $prefix.sv.raw.vcf > $prefix.sv.vcf" ),
-    ;
-}
-
-run_cmd($_) for @call_cmd;
-
-# Merge non-overlapping sequence-resolved dysgu DEL/INS into $prefix.filt.vcf
-if ($sv && -r "$prefix.sv.raw.vcf") {
-  my %fb_pos;
-  open my $fb_fh, '<', "$prefix.filt.vcf" or err("Could not read $prefix.filt.vcf: $!");
-  while (<$fb_fh>) {
-    next if m/^#/;
-    my($chr, $pos) = split m/\t/;
-    push @{ $fb_pos{$chr} }, $pos;
-  }
-  close $fb_fh;
-
-  my @add_sv;
-  open my $sv_fh, '<', "$prefix.sv.raw.vcf" or err("Could not read $prefix.sv.raw.vcf: $!");
-  while (<$sv_fh>) {
-    next if m/^#/;
-    chomp;
-    my($chr, $pos, undef, $ref, $alt, $qual, $flt, $info, $fmt, $sam) = split m/\t/;
-    next unless defined $flt && $flt eq 'PASS';
-    my %ikv = map { split m/=/, $_, 2 } grep { m/=/ } split m/;/, $info;
-    my $svtype = $ikv{SVTYPE} // '';
-    next unless $svtype eq 'DEL' || $svtype eq 'INS';
-    # Only merge sequence-resolved alleles (symbolic <INS> stays in $prefix.sv.vcf)
-    next unless $ref =~ m/^[ACGTNacgtn]+$/ && $alt =~ m/^[ACGTNacgtn]+$/;
-    # Skip if within 20 bp of an existing FreeBayes call on the same contig
-    my $near = 0;
-    for my $p (@{ $fb_pos{$chr} || [] }) {
-      if (abs($p - $pos) <= 20) { $near = 1; last; }
+if ($asm) {
+  run_cmd("paftools.js call -l 500 -L 500 -f $refdir/ref.fa -s $rgid \Q$asm_paf\E | bcftools norm -f $refdir/ref.fa - > $prefix.raw.vcf");
+  open my $in_vcf,  '<', "$prefix.raw.vcf"  or err("Could not read $prefix.raw.vcf: $!");
+  open my $out_vcf, '>', "$prefix.filt.vcf" or err("Could not write $prefix.filt.vcf: $!");
+  while (<$in_vcf>) {
+    if (m/^#CHROM/) {
+      print $out_vcf qq{##INFO=<ID=TYPE,Number=A,Type=String,Description="The type of allele, either snp, mnp, ins, del, or complex.">\n};
+      print $out_vcf qq{##INFO=<ID=DP,Number=1,Type=Integer,Description="Total read depth at the locus">\n};
+      print $out_vcf qq{##INFO=<ID=RO,Number=1,Type=Integer,Description="Count of full observations of the reference haplotype.">\n};
+      print $out_vcf qq{##INFO=<ID=AO,Number=A,Type=Integer,Description="Count of full observations of this alternate haplotype.">\n};
+      print $out_vcf qq{##INFO=<ID=AB,Number=A,Type=Float,Description="Allele balance at heterozygous sites">\n};
+      print $out_vcf qq{##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Read Depth">\n};
+      print $out_vcf qq{##FORMAT=<ID=RO,Number=1,Type=Integer,Description="Reference allele observation count">\n};
+      print $out_vcf qq{##FORMAT=<ID=AO,Number=A,Type=Integer,Description="Alternate allele observation count">\n};
+      print $out_vcf $_;
+      next;
     }
-    next if $near;
-    my @fk = split m/:/, $fmt;
-    my @fv = split m/:/, $sam;
-    my %fkv;
-    @fkv{@fk} = @fv;
-    my $gt = $fkv{GT} // '1/1';
-    next if $gt eq '0/0' || $gt eq './.';
-    my $ao = int($fkv{SU} // $ikv{SU} // 0);
-    my $dp = max($ao, int(($fkv{COV} // 0) + 0.5));
-    my $ro = max(0, $dp - $ao);
-    my $type = lc($svtype);
-    push @add_sv, join("\t", $chr, $pos, '.', uc($ref), uc($alt), $qual, '.',
-                       "TYPE=$type;DP=$dp;RO=$ro;AO=$ao;AB=0",
-                       'GT:DP:RO:AO', "1/1:$dp:$ro:$ao") . "\n";
+    if (m/^#/) {
+      print $out_vcf $_;
+      next;
+    }
+    chomp;
+    my($chr, $pos, $id, $ref, $alt, $qual, $flt, $info) = split m/\t/;
+    my($lr, $la) = (length($ref), length($alt));
+    my $type = ($lr == 1 && $la == 1) ? 'snp'
+             : ($lr == $la)           ? 'mnp'
+             : ($la == 1 && $lr > 1)  ? 'del'
+             : ($lr == 1 && $la > 1)  ? 'ins'
+             : 'complex';
+    print $out_vcf join("\t", $chr, $pos, $id, uc($ref), uc($alt), $qual, $flt,
+                        "TYPE=$type;DP=1;RO=0;AO=1;AB=0", 'GT:DP:RO:AO', '1/1:1:0:1'), "\n";
   }
-  close $sv_fh;
-  unlink "$prefix.sv.raw.vcf";
+  close $in_vcf;
+  close $out_vcf;
+}
+else {
+  # the goal of this is to find as many non-reference sites as possible
+  # including both real SNPs - good quality 1/1 genotypes
+  # as well as dodgy areas with mixtures such as het 0/1,1/2 etc.
+  # so we are permissive here, and filter later
+  # - we can filter on $mincov because later samtools depth will
+  #   replace any sites 0 < mincov < DP with 'N', and 0 with '-'.
 
-  if (@add_sv) {
-    msg("Merging", scalar(@add_sv), "sequence-resolved large indels from dysgu into $prefix.filt.vcf");
-    open my $afh, '>>', "$prefix.filt.vcf" or err("Could not append to $prefix.filt.vcf: $!");
-    print $afh @add_sv;
-    close $afh;
-    run_cmd("bcftools sort -T \Q$tmpdir/$EXE.$$.bcfsort\E $prefix.filt.vcf | bcftools norm -f $refdir/ref.fa - > $prefix.filt.merged.vcf && mv -f $prefix.filt.merged.vcf $prefix.filt.vcf");
+  my $fb_long = $long ? "-F 0.2 --use-best-n-alleles 4 --limit-coverage 200" : "-F 0.05";
+  $fbopt = "-p 2 -P 0 -C 2 $fb_long --min-coverage $mincov".
+           " --min-repeat-entropy 1.0 -q $basequal -m $mapqual --strict-vcf ".
+           " $fbopt";  # append --fbopt from command line to override previous
+  $fbopt .= " --targets \Q$targets\E" if $targets;
+
+  # rules to extract good variants from the above freebayes
+  # Use base-quality-weighted allele fraction QA/(QA+QR) for both SNPs and indels
+  my $bcf_filter = qq{FMT/GT="1/1" && QUAL>=$minqual && FMT/DP>=$mincov};
+  $bcf_filter .= qq{ && $qfrac>=$minfrac} if $minfrac > 0;
+
+  my $clipbam = "$tmpdir/$EXE.$$.clipped.bam";
+  my $fb_bam = $long ? "$prefix.bam" : "\Q$clipbam\E";
+  my @call_cmd = (
+    # build temporary samclip+MAPQ-filtered BAM for freebayes (skipped for --long reads)
+    ( $long ? () :
+      "samtools view -h -q $mapqual $sam_cpus $prefix.bam"
+        ." | samclip --max $maxsoft --ref $refdir/ref.fa.fai"
+        ." | samtools view -b $sam_cpus -O bam,level=1 --write-index -o \Q$clipbam\E##idx##\Q$clipbam.bai\E -" ),
+    # call variants
+    "fasta_generate_regions.py $refdir/ref.fa.fai $chunk_size > $refdir/ref.txt",
+    "freebayes-parallel $refdir/ref.txt $cpus $fbopt -f $refdir/ref.fa $fb_bam > $prefix.raw.vcf",
+    ( $long ? () : "rm -f \Q$clipbam\E \Q$clipbam.bai\E" ),
+    # only keep homozygous, trim unused alt alleles, normalize REF/ALT and remove most tags
+    "bcftools view --trim-alt-alleles $prefix.raw.vcf ".
+     " | bcftools view --include '$bcf_filter' -".
+     " | bcftools norm -f $refdir/ref.fa -".
+     " | bcftools annotate --remove '$KEEP_VCF_TAGS' > $prefix.filt.vcf",
+  );
+
+  if ($sv) {
+    my $dysgu_wd = "$tmpdir/$EXE.$$.dysgu";
+    my $dysgu_cpus = min(4, $cpus);
+    my $dysgu_mode = $long ? '--mode nanopore-r10'
+                   : ($se || $ctgs) ? '--mode pe --paired False'
+                   : '--mode pe';
+    push @call_cmd,
+      "rm -rf \Q$dysgu_wd\E",
+      "dysgu run -p $dysgu_cpus $dysgu_mode --diploid False $refdir/ref.fa \Q$dysgu_wd\E $prefix.bam -o $prefix.sv.raw.vcf",
+      "rm -rf \Q$dysgu_wd\E",
+      ( $nfeat > 0
+        ? "bcftools view -f PASS $prefix.sv.raw.vcf | snpEff ann -noLog -noStats -no-downstream -no-upstream -no-utr -c $refdir/snpeff.config -dataDir . ref - > $prefix.sv.vcf"
+        : "bcftools view -f PASS $prefix.sv.raw.vcf > $prefix.sv.vcf" ),
+      ;
+  }
+
+  run_cmd($_) for @call_cmd;
+
+  # Merge non-overlapping sequence-resolved dysgu DEL/INS into $prefix.filt.vcf
+  if ($sv && -r "$prefix.sv.raw.vcf") {
+    my %fb_pos;
+    open my $fb_fh, '<', "$prefix.filt.vcf" or err("Could not read $prefix.filt.vcf: $!");
+    while (<$fb_fh>) {
+      next if m/^#/;
+      my($chr, $pos) = split m/\t/;
+      push @{ $fb_pos{$chr} }, $pos;
+    }
+    close $fb_fh;
+
+    my @add_sv;
+    open my $sv_fh, '<', "$prefix.sv.raw.vcf" or err("Could not read $prefix.sv.raw.vcf: $!");
+    while (<$sv_fh>) {
+      next if m/^#/;
+      chomp;
+      my($chr, $pos, undef, $ref, $alt, $qual, $flt, $info, $fmt, $sam) = split m/\t/;
+      next unless defined $flt && $flt eq 'PASS';
+      my %ikv = map { split m/=/, $_, 2 } grep { m/=/ } split m/;/, $info;
+      my $svtype = $ikv{SVTYPE} // '';
+      next unless $svtype eq 'DEL' || $svtype eq 'INS';
+      # Only merge sequence-resolved alleles (symbolic <INS> stays in $prefix.sv.vcf)
+      next unless $ref =~ m/^[ACGTNacgtn]+$/ && $alt =~ m/^[ACGTNacgtn]+$/;
+      # Skip if within 20 bp of an existing FreeBayes call on the same contig
+      my $near = 0;
+      for my $p (@{ $fb_pos{$chr} || [] }) {
+        if (abs($p - $pos) <= 20) { $near = 1; last; }
+      }
+      next if $near;
+      my @fk = split m/:/, $fmt;
+      my @fv = split m/:/, $sam;
+      my %fkv;
+      @fkv{@fk} = @fv;
+      my $gt = $fkv{GT} // '1/1';
+      next if $gt eq '0/0' || $gt eq './.';
+      my $ao = int($fkv{SU} // $ikv{SU} // 0);
+      my $dp = max($ao, int(($fkv{COV} // 0) + 0.5));
+      my $ro = max(0, $dp - $ao);
+      my $type = lc($svtype);
+      push @add_sv, join("\t", $chr, $pos, '.', uc($ref), uc($alt), $qual, '.',
+                         "TYPE=$type;DP=$dp;RO=$ro;AO=$ao;AB=0",
+                         'GT:DP:RO:AO', "1/1:$dp:$ro:$ao") . "\n";
+    }
+    close $sv_fh;
+    unlink "$prefix.sv.raw.vcf";
+
+    if (@add_sv) {
+      msg("Merging", scalar(@add_sv), "sequence-resolved large indels from dysgu into $prefix.filt.vcf");
+      open my $afh, '>>', "$prefix.filt.vcf" or err("Could not append to $prefix.filt.vcf: $!");
+      print $afh @add_sv;
+      close $afh;
+      run_cmd("bcftools sort -T \Q$tmpdir/$EXE.$$.bcfsort\E $prefix.filt.vcf | bcftools norm -f $refdir/ref.fa - > $prefix.filt.merged.vcf && mv -f $prefix.filt.merged.vcf $prefix.filt.vcf");
+    }
   }
 }
 
@@ -625,37 +669,69 @@ my $subbed = load_fasta_hash("$prefix.consensus.subs.fa");
 
 my $afa_fn = "$prefix.aligned.fa";
 msg("Generating reference aligned/masked FASTA relative to reference: $afa_fn");
-my %masked = %$subbed;
-open my $depth_fh, '-|', 'bash', '-o', 'pipefail', '-c',
-  "samtools depth $sam_cpus -aa -q $basequal -Q $mapqual -d 0 $prefix.bam | awk -F'\\t' '\$3 == 0 || \$3 < $mincov'"
-  or err("Could not run samtools depth: $!");
-while (<$depth_fh>) {
-  my($seqid, $pos, $cov) = split m/\t/;
-  substr $masked{$seqid}, $pos-1, 1, ($cov <= 0 ? $ZEROCOV_SYM : $LOWCOV_SYM);
-}
-close $depth_fh or err("samtools depth failed (exit $?)");
+my %masked;
+if ($asm) {
+  for my $id (keys %$subbed) {
+    $masked{$id} = $ZEROCOV_SYM x length($subbed->{$id});
+  }
+  open my $reg_fh, '-|', "paftools.js call -l 500 -L 500 \Q$asm_paf\E 2>> \Q$log_file\E"
+    or err("Could not run paftools.js call for covered regions: $!");
+  while (<$reg_fh>) {
+    next unless m/^R\t/;
+    chomp;
+    my(undef, $chr, $start, $end) = split m/\t/;
+    my $len = $end - $start;
+    substr($masked{$chr}, $start, $len, substr($subbed->{$chr}, $start, $len))
+      if exists $masked{$chr} && $len > 0;
+  }
+  close $reg_fh or err("paftools.js call failed (exit $?)");
+  unlink $asm_paf;
 
-# . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
-# go back and patch in 'n' at all heterozygous sites and low QUAL sites
-# these could be 0/1, or 1/2 even, so we select any "het" site
-# https://samtools.github.io/bcftools/bcftools-man.html#expressions
-# QUAL issue: https://github.com/tseemann/snippy/issues/228
-
-my $het_bp = 0;
-my $het_filter = qq{GT="het" || (GT="alt" && QUAL<$minqual)};
-$het_filter .= qq{ || (GT="1/1" && $qfrac<$minfrac)} if $minfrac > 0;
-open my $het_fh, '-|', 'bash', '-o', 'pipefail', '-c',
-  qq{bcftools view --trim-alt-alleles $prefix.raw.vcf | bcftools query -i '$het_filter' -f '%CHROM\\t%POS\\t%REF\\n' -}
-  or err("Could not run bcftools query: $!");
-while (<$het_fh>) {
-  chomp;
-  my($chr,$pos,$ref) = split m/\t/;
-  my $L = length($ref);
-  substr $masked{$chr}, $pos-1, $L, ($HET_SYM)x$L;
-  $het_bp += $L;
+  # Mark deleted bases from $prefix.filt.vcf as '-' in snps.aligned.fa
+  open my $dvcf, '<', "$prefix.filt.vcf" or err("Could not read $prefix.filt.vcf: $!");
+  while (<$dvcf>) {
+    next if m/^#/;
+    my($chr, $pos, undef, $ref, $alt) = split m/\t/;
+    if (length($ref) > 1 && length($alt) == 1) {
+      my $dlen = length($ref) - 1;
+      substr($masked{$chr}, $pos, $dlen, $ZEROCOV_SYM x $dlen);
+    }
+  }
+  close $dvcf;
 }
-close $het_fh or err("bcftools query failed (exit $?)");
-msg("Marked $het_bp heterozygous sites with '$HET_SYM'");
+else {
+  %masked = %$subbed;
+  open my $depth_fh, '-|', 'bash', '-o', 'pipefail', '-c',
+    "samtools depth $sam_cpus -aa -q $basequal -Q $mapqual -d 0 $prefix.bam | awk -F'\\t' '\$3 == 0 || \$3 < $mincov'"
+    or err("Could not run samtools depth: $!");
+  while (<$depth_fh>) {
+    my($seqid, $pos, $cov) = split m/\t/;
+    substr $masked{$seqid}, $pos-1, 1, ($cov <= 0 ? $ZEROCOV_SYM : $LOWCOV_SYM);
+  }
+  close $depth_fh or err("samtools depth failed (exit $?)");
+
+  # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+  # go back and patch in 'n' at all heterozygous sites and low QUAL sites
+  # these could be 0/1, or 1/2 even, so we select any "het" site
+  # https://samtools.github.io/bcftools/bcftools-man.html#expressions
+  # QUAL issue: https://github.com/tseemann/snippy/issues/228
+
+  my $het_bp = 0;
+  my $het_filter = qq{GT="het" || (GT="alt" && QUAL<$minqual)};
+  $het_filter .= qq{ || (GT="1/1" && $qfrac<$minfrac)} if $minfrac > 0;
+  open my $het_fh, '-|', 'bash', '-o', 'pipefail', '-c',
+    qq{bcftools view --trim-alt-alleles $prefix.raw.vcf | bcftools query -i '$het_filter' -f '%CHROM\\t%POS\\t%REF\\n' -}
+    or err("Could not run bcftools query: $!");
+  while (<$het_fh>) {
+    chomp;
+    my($chr,$pos,$ref) = split m/\t/;
+    my $L = length($ref);
+    substr $masked{$chr}, $pos-1, $L, ($HET_SYM)x$L;
+    $het_bp += $L;
+  }
+  close $het_fh or err("bcftools query failed (exit $?)");
+  msg("Marked $het_bp heterozygous sites with '$HET_SYM'");
+}
 
 save_fasta_hash($afa_fn, \%masked, \@ref_order);
 
@@ -907,7 +983,8 @@ sub setOptions {
     {OPT=>"R1|pe1|left=s",  VAR=>\$pe1, DEFAULT=>'', DESC=>"Reads, paired-end R1 (left)"},
     {OPT=>"R2|pe2|right=s",  VAR=>\$pe2, DEFAULT=>'', DESC=>"Reads, paired-end R2 (right)"},
     {OPT=>"se|single=s",  VAR=>\$se, DEFAULT=>'', DESC=>"Single-end reads"},
-    {OPT=>"ctgs|contigs=s",  VAR=>\$ctgs, DEFAULT=>'', DESC=>"Don't have reads use these contigs"},
+    {OPT=>"ctgs|contigs=s",  VAR=>\$ctgs, DEFAULT=>'', DESC=>"Don't have reads use these contigs (shredded pseudo-reads)"},
+    {OPT=>"asm|assembly=s",  VAR=>\$asm,  DEFAULT=>'', DESC=>"Genome assembly FASTA (fast minimap2 -x asm5 + paftools.js)"},
     {OPT=>"long|ont=s",  VAR=>\$long, DEFAULT=>'', DESC=>"High-quality long reads (ONT R10.4+ SUP / PacBio HiFi)"},
     {OPT=>"peil=s",  VAR=>\$peil, DEFAULT=>'', DESC=>"Reads, paired-end R1/R2 interleaved"},
     {OPT=>"bam=s",  VAR=>\$bam, DEFAULT=>'', DESC=>"Use this BAM file instead of aligning reads"},
@@ -957,6 +1034,7 @@ sub usage {
         "USAGE\n",
         "  $EXE [options] --outdir <dir> --ref <ref> --R1 <R1.fq.gz> --R2 <R2.fq.gz>\n",
         "  $EXE [options] --outdir <dir> --ref <ref> --long <ont.fq.gz>\n",
+        "  $EXE [options] --outdir <dir> --ref <ref> --asm <genome.fa>\n",
         "  $EXE [options] --outdir <dir> --ref <ref> --ctgs <contigs.fa>\n",
         "  $EXE [options] --outdir <dir> --ref <ref> --bam <reads.bam>\n",
         "";
