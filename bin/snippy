@@ -471,7 +471,8 @@ if ($mincov == 0 && !$asm) {
 my $qfrac = '(FMT/QA[*:0])/(FMT/QA[*:0]+FMT/QR)';
 
 if ($asm) {
-  run_cmd("paftools.js call -l 500 -L 500 -f $refdir/ref.fa -s $rgid \Q$asm_paf\E | bcftools norm -f $refdir/ref.fa - > $prefix.raw.vcf");
+  my $asm_tgt = $targets ? " | bcftools view -T \Q$targets\E -" : "";
+  run_cmd("paftools.js call -l 500 -L 500 -f $refdir/ref.fa -s $rgid \Q$asm_paf\E | bcftools norm -f $refdir/ref.fa -$asm_tgt > $prefix.raw.vcf");
   open my $in_vcf,  '<', "$prefix.raw.vcf"  or err("Could not read $prefix.raw.vcf: $!");
   open my $out_vcf, '>', "$prefix.filt.vcf" or err("Could not write $prefix.filt.vcf: $!");
   while (<$in_vcf>) {
@@ -549,9 +550,10 @@ else {
     my $dysgu_mode = $long ? '--mode nanopore-r10'
                    : ($se || $ctgs) ? '--mode pe --paired False'
                    : '--mode pe';
+    my $dysgu_tgt = $targets ? " --search \Q$targets\E" : "";
     push @call_cmd,
       "rm -rf \Q$dysgu_wd\E",
-      "dysgu run -p $dysgu_cpus $dysgu_mode --diploid False $refdir/ref.fa \Q$dysgu_wd\E $prefix.bam -o $prefix.sv.raw.vcf",
+      "dysgu run -p $dysgu_cpus $dysgu_mode$dysgu_tgt --diploid False $refdir/ref.fa \Q$dysgu_wd\E $prefix.bam -o $prefix.sv.raw.vcf",
       "rm -rf \Q$dysgu_wd\E",
       ;
   }
