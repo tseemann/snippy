@@ -116,7 +116,7 @@ Extension | Description
 `.html` | An [HTML](http://en.wikipedia.org/wiki/HTML) version of the .tab file
 `.bed` | The variants in [BED](http://genome.ucsc.edu/FAQ/FAQformat.html#format1) format
 `.gff` | The variants in [GFF3](http://www.sequenceontology.org/gff3.shtml) format
-`.filt.vcf` | The filtered variant calls from Freebayes
+`.filt.vcf` | The filtered variant calls (Freebayes + merged `delly` large indels, or `paftools.js` for `--asm`)
 `.subs.vcf` | Substitution-only variants extracted from `.filt.vcf`
 `.consensus.fa` | A version of the reference genome with *all* variants instantiated
 `.consensus.subs.fa` | A version of the reference genome with *only substitution* variants instantiated
@@ -349,7 +349,7 @@ Character | Meaning
 `-`       | Zero coverage in this sample **or** a deletion relative to the reference
 `N`       | Low coverage in this sample (based on `--mincov`)
 `X`       | Masked region of reference (from `--mask`)
-`n`       | Heterozygous or poor quality genotype  (has `GT=0/1` or `QUAL < --minqual` in `snps.raw.vcf`)
+`n`       | Heterozygous or poor quality genotype (alt fraction `< --minfrac` or `QUAL < --minqual` in `snps.raw.vcf`)
 
 You can remove all the "weird" characters and replace them with `N` using the included
 `snippy-clean_full_aln`.  This is useful when you need to pass it to a tree-building
