@@ -44,6 +44,7 @@ Found 2814 core SNPs from 96615 SNPs.
 core.aln core.full.aln core.tab core.txt core.vcf
 
 % iqtree --pathogen -s core.full.aln --prefix core -T AUTO
+
 # open Newick file "core.treefile" in your treeviewer
 ```
 
