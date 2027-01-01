@@ -23,7 +23,7 @@ of Snippy results using the same reference and generate a core SNP alignment
 ```
 % snippy --cpus 16 --outdir FDA --ref Listeria.gbk --R1 FDA_R1.fastq.gz --R2 FDA_R2.fastq.gz
 
-% head -5 FDA/snps.tab
+% head -n 7 FDA/snps.tab
 CHROM  POS     TYPE    REF   ALT    EVIDENCE        FTYPE STRAND NT_POS AA_POS LOCUS_TAG GENE PRODUCT EFFECT
 chr      5958  snp     A     G      G:44 A:0        CDS   +      41/600 13/200 ECO_0001  dnaA replication protein DnaA missense_variant c.548A>C p.Lys183Thr
 chr     35524  snp     G     T      T:73 G:1 C:1    tRNA  -   
