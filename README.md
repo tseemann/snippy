@@ -29,8 +29,8 @@ chr      5958  snp     A     G      G:44 A:0        CDS   +      41/600 13/200 m
 chr     35524  snp     G     T      T:73 G:1 C:1    tRNA  -
 chr     45722  ins     ATT   ATTT   ATTT:43 ATT:1   CDS   -                    frameshift_variant                           ECO_0045  gyrA DNA gyrase
 chr    100541  del     CAAA  CAA    CAA:38 CAAA:1   CDS   +                    frameshift_variant                           ECO_0179       hypothetical protein
-plas      619  complex GATC  AATA   GATC:28 AATA:0
-plas     3221  mnp     GA    CT     CT:39 CT:0      CDS   +                    missense_variant                             ECO_p012  rep  hypothetical protein
+plas      619  complex GATC  AATA   AATA:28 GATC:0
+plas     3221  mnp     GA    CT     CT:39 GA:0      CDS   +                    missense_variant                             ECO_p012  rep  hypothetical protein
 
 % snippy --cpus 16 --outdir CDC --ref Listeria.gbk --long ONT.fq.gz
 
