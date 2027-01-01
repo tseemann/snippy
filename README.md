@@ -24,13 +24,13 @@ of Snippy results using the same reference and generate a core SNP alignment
 % snippy --cpus 16 --outdir FDA --ref Listeria.gbk --R1 FDA_R1.fastq.gz --R2 FDA_R2.fastq.gz
 
 % head -n 7 FDA/snps.tab
-CHROM  POS     TYPE    REF   ALT    EVIDENCE        FTYPE STRAND NT_POS AA_POS LOCUS_TAG GENE PRODUCT EFFECT
-chr      5958  snp     A     G      G:44 A:0        CDS   +      41/600 13/200 ECO_0001  dnaA replication protein DnaA missense_variant c.548A>C p.Lys183Thr
-chr     35524  snp     G     T      T:73 G:1 C:1    tRNA  -   
-chr     45722  ins     ATT   ATTT   ATTT:43 ATT:1   CDS   -                    ECO_0045  gyrA DNA gyrase
-chr    100541  del     CAAA  CAA    CAA:38 CAAA:1   CDS   +                    ECO_0179      hypothetical protein
-plas      619  complex GATC  AATA   GATC:28 AATA:0  
-plas     3221  mnp     GA    CT     CT:39 CT:0      CDS   +                    ECO_p012  rep  hypothetical protein
+CHROM  POS     TYPE    REF   ALT    EVIDENCE        FTYPE STRAND NT_POS AA_POS EFFECT                                       LOCUS_TAG GENE PRODUCT
+chr      5958  snp     A     G      G:44 A:0        CDS   +      41/600 13/200 missense_variant c.548A>C p.Lys183Thr        ECO_0001  dnaA replication protein DnaA
+chr     35524  snp     G     T      T:73 G:1 C:1    tRNA  -
+chr     45722  ins     ATT   ATTT   ATTT:43 ATT:1   CDS   -                    frameshift_variant                           ECO_0045  gyrA DNA gyrase
+chr    100541  del     CAAA  CAA    CAA:38 CAAA:1   CDS   +                    frameshift_variant                           ECO_0179       hypothetical protein
+plas      619  complex GATC  AATA   GATC:28 AATA:0
+plas     3221  mnp     GA    CT     CT:39 CT:0      CDS   +                    missense_variant                             ECO_p012  rep  hypothetical protein
 
 % snippy --cpus 16 --outdir CDC --ref Listeria.gbk --long ONT.fq.gz
 
@@ -98,7 +98,7 @@ Extension | Description
 `.bam` | The alignments in [BAM](http://en.wikipedia.org/wiki/SAMtools) format. Includes unmapped, multimapping reads. Excludes duplicates.
 `.bam.bai` | Index for the .bam file
 `.log` | A log file with the commands run and their outputs
-`.aligned.fa` | A version of the reference but with `-` at position with `depth=0` and `N` for `0 < depth < --mincov` (**does not have variants**)
+`.aligned.fa` | A version of the reference but with `-` at positions with `depth=0` and `N` for `0 < depth < --mincov` (**does not have variants**)
 `.raw.vcf` | The unfiltered variant calls from Freebayes
 
 ### v5.x only
@@ -113,7 +113,7 @@ Extension | Description
 ----------|--------------
 `.txt` | Summary statistics of the Snippy run and variant counts
 `.csv` | A [comma-separated](http://en.wikipedia.org/wiki/Comma-separated_values) version of the .tab file
-`.html` | A [HTML](http://en.wikipedia.org/wiki/HTML) version of the .tab file
+`.html` | An [HTML](http://en.wikipedia.org/wiki/HTML) version of the .tab file
 `.bed` | The variants in [BED](http://genome.ucsc.edu/FAQ/FAQformat.html#format1) format
 `.gff` | The variants in [GFF3](http://www.sequenceontology.org/gff3.shtml) format
 `.filt.vcf` | The filtered variant calls from Freebayes
@@ -143,7 +143,7 @@ REF | The nucleotide(s) in the reference
 ALT | The alternate nucleotide(s) supported by the reads
 EVIDENCE | Frequency counts for REF and ALT
 
-If you supply a Genbank file as the `--reference` rather than a FASTA
+If you supply a GenBank file as the `--reference` rather than a FASTA
 file, Snippy will fill in these extra columns by using the genome annotation
 to tell you which feature was affected by the variant:
 
@@ -153,10 +153,10 @@ FTYPE | Class of feature affected: CDS tRNA rRNA ...
 STRAND | Strand the feature was on: + - .
 NT_POS | Nucleotide position of the variant within the feature / Length in nt
 AA_POS | Residue position / Length in aa (only if FTYPE is CDS)
+EFFECT | The `snpEff` annotated consequence of this variant (ANN tag in .vcf)
 LOCUS_TAG | The `/locus_tag` of the feature (if it existed)
 GENE | The `/gene` tag of the feature (if it existed)
 PRODUCT | The `/product` tag of the feature (if it existed)
-EFFECT | The `snpEff` annotated consequence of this variant (ANN tag in .vcf)
 
 ## Variant Types
 
@@ -262,7 +262,7 @@ have the same nucleotide in every sample ("monomorphic") or some samples can
 be different ("polymorphic" or "variant").  If we ignore the complications
 of "ins", "del" variant types, and just use variant sites, these are the "core SNP genome".
 
-## Input Requirements
+## Input files
 * a set of Snippy folders which used the same `--ref` sequence.
 
 ### Using `snippy-multi`
@@ -365,19 +365,14 @@ or recombination-removal tool:
 
 ## Options
 
-* Use `--fuzzy` (a number `> 0` and `<= 1`, default `0.95`) to set the soft-core
-  threshold passed to `coresnpfilter -c` when generating `core.aln`. Use
-  `--fuzzy 1` for a strict 100% core SNP alignment.
-* Use `--complex` to align unequal-length `complex` variants (via Needleman-Wunsch)
-  and recover embedded SNPs instead of masking those positions as `-` (default).
 * If you want to mask certain regions of the genome, you can provide a BED file
   with the `--mask` parameter. Any SNPs in those regions will be excluded. This
-  is common for genomes like *M.tuberculosis* where pesky repetitive PE/PPE/PGRS
-  genes cause false positives, or masking phage regions. A `--mask` bed file
-  for *M.tb* is provided with Snippy in the `etc/Mtb_NC_000962.3_mask.bed`
-  folder. It is derived from the XLSX file from https://gph.niid.go.jp/tgs-tb/
+  is common for genomes like *M. tuberculosis* where pesky repetitive PE/PPE/PGRS
+  genes cause false positives, or masking phage regions. A `--mask` BED file
+  for *M.tb* is provided with Snippy at `etc/Mtb_NC_000962.3_mask.bed`.
+  It is derived from the XLSX file from https://gph.niid.go.jp/tgs-tb/
 * If you use the `snippy --cleanup` option the reference files will be deleted.
-  This means `snippy-core` can not "auto-find" the reference. In this case you
+  This means `snippy-core` cannot "auto-find" the reference. In this case you
   simply use `snippy-core --ref REF` to provide the reference in FASTA format.
 
 # Advanced usage
@@ -445,9 +440,9 @@ These reads represent DNA that was novel to *your* sample which is potentially i
 A standard strategy is to *de novo* assemble the unmapped reads to discover these novel
 DNA elements, which often comprise mobile genetic elements such as plasmids.
 
-By default, Snippy does **not** keep the unmapped reads, not even in the BAM file.
-If you wish to keep them, use the `--unmapped` option and the unaligned reads will
-be saved to compressed FASTQ files:
+By default, Snippy does **not** write unmapped reads to separate FASTQ files
+(though they are kept in `snps.bam`). If you want them extracted, use the
+`--unmapped` option and the unaligned reads will be saved to compressed FASTQ files:
 
 ```
 % snippy --outdir out --unmapped ....
