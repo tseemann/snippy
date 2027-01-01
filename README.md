@@ -57,7 +57,7 @@ Install [Bioconda](https://bioconda.github.io/user/install.html) then:
 conda install -c conda-forge -c bioconda snippy
 ```
 
-# Check installation
+## Check installation
 Ensure you have the desired version:
 ```
 snippy --version
@@ -251,44 +251,17 @@ if you have 1000s of variants. Using `--cpus` as high as possible is recommended
 
 ## Options
 
-* `--rgid` will set the Read Group (`RG`) ID (`ID`) and Sample (`SM`) in the BAM and VCF file.
-If not supplied, it will use the `--outdir` folder name for both `ID` and `SM`.
-
-* `--mapqual` is the minimum mapping quality to accept in variant calling. BWA MEM uses `60`
-to mean a read is "uniquely mapped". 
-
-* `--basequal` is minimum quality a nucleotide needs to be used in variant calling. We use
-`13` which corresponds to error probability of ~5%. It is a traditional SAMtools value.
-
-* `--maxsoft` is how many bases of an alignment to allow to be soft-clipped before discarding
-the alignment. This is to encourage global over local alignment, and is passed to the
-`samclip` tool.
-
-* `--mincov` and `--minfrac` apply hard thresholds to variant calling beyond
-the statistical model. `--mincov` defaults to `0` (`AUTO`: 20% of the
-chromosomal median depth, clamped between 5 and 25, or 10 for `--ctgs`).
-`--minfrac` defaults to `0.9` (`0` = OFF) and requires a base-quality-weighted
-allele fraction `QA/(QA+QR)` of at least `--minfrac` for both SNPs and indels.
-You can set explicit values (e.g. `--mincov 10 --minfrac 0.9`) to override.
-
-* `--nosv` disables large-indel and structural variant calling with `dysgu`
-(skips `snps.sv.vcf` and large-indel merging).
-
-* `--long` (alias `--ont`) enables long-read mode for high-accuracy ONT R10.4+
-SUP or PacBio HiFi reads (`minimap2 -ax lr:hq` + Freebayes + `dysgu --mode nanopore-r10`).
-
-* `--targets` takes a BED file and only calls variants in those regions. Not normally needed
-unless you are only interested in variants in specific loci (eg. AMR genes) but are still
-performing WGS rather than amplicon sequencing.
-
-* `--contigs` (`--ctgs`) allows you to call SNPs from contigs rather than reads. It shreds the contigs
-into synthetic reads, to put the calls on even footing with other read samples in a
-multi-sample analysis.
-
-* `--asm` (alias `--assembly`) calls variants directly from an assembly/contigs FASTA using
-whole-genome alignment (`minimap2 -cx asm5` + `paftools.js`), which is much faster than
-`--ctgs` and handles large indels natively while producing the same `snippy-core`-compatible
-output files.
+Option | Default | Description
+-------|---------|------------
+`--rgid` | `--outdir` name | Sets the Read Group (`RG`) `ID` and Sample (`SM`) in the BAM and VCF files.
+`--mapqual` | `60` | Minimum mapping quality to accept in variant calling (`60` is BWA MEM's value for a uniquely mapped read).
+`--basequal` | `13` | Minimum base quality to use in variant calling (`13` ≈ 5% error probability, a traditional SAMtools default).
+`--maxsoft` | `10` | Maximum soft-clipped bases allowed before discarding an alignment (`samclip`), encouraging global over local alignment.
+`--mincov` | `0` (`AUTO`) | Minimum site depth for calling variants (`0` = AUTO: 20% of chromosomal median depth, clamped to 5–25; 10 for `--ctgs`).
+`--minfrac` | `0.9` | Minimum base-quality-weighted allele fraction `QA/(QA+QR)` for both SNPs and indels (`0` = OFF).
+`--minqual` | `30` | Minimum VCF variant call quality (`QUAL` column).
+`--nosv` | OFF | Disables large-indel and structural variant calling with `dysgu` (skips `snps.sv.vcf` and large-indel merging).
+`--targets` | — | BED file of regions to restrict variant calling to (e.g. specific AMR loci from WGS data).
 
 
 # Core SNP phylogeny
