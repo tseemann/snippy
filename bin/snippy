@@ -25,7 +25,7 @@ my $VERSION = Snippy::Version->version;
 my $EXE = $FindBin::RealScript;
 my $BINDIR = $FindBin::RealBin;
 my $APPDIR = dirname($FindBin::RealBin);
-my $SYNOPSIS = "fast bacterial variant calling from NGS reads";
+my $SYNOPSIS = "fast microbial variant calling from short reads, long reads, and assemblies";
 my $AUTHOR = 'Torsten Seemann';
 my $URL = 'https://github.com/tseemann/snippy';
 my $OPSYS = $^O;
@@ -1002,7 +1002,7 @@ sub setOptions {
     {OPT=>"long|ont=s",  VAR=>\$long, DEFAULT=>'', DESC=>"High-quality long reads (ONT R10.4+ SUP / PacBio HiFi)"},
     {OPT=>"peil=s",  VAR=>\$peil, DEFAULT=>'', DESC=>"Reads, paired-end R1/R2 interleaved"},
     {OPT=>"bam=s",  VAR=>\$bam, DEFAULT=>'', DESC=>"Use this BAM/CRAM/SAM file instead of aligning reads"},
-    {OPT=>"targets=s",  VAR=>\$targets, DEFAULT=>'', DESC=>"Only call SNPs from this BED file"},
+    {OPT=>"targets=s",  VAR=>\$targets, DEFAULT=>'', DESC=>"Only call variants from this BED file"},
     {OPT=>"subsample=f",  VAR=>\$subsample, DEFAULT=>1, DESC=>"Subsample FASTQ to this proportion"},
     'OUTPUT',
     {OPT=>"outdir=s",  VAR=>\$outdir, DEFAULT=>'',  DESC=>"Output folder"},

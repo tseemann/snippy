@@ -569,8 +569,8 @@ sub usage {
     $opt =~ s/\|.*(?=\=)//; # hide alternative legacy names
     $opt =~ s/!$//;         # bool
     $opt =~ s/=s$/ STR/;    # string / file
-    $opt =~ s/=i$/ N/;      # int
-    $opt =~ s/=f$/ n.n/;    # float
+    $opt =~ s/=i$/ INT/;    # int
+    $opt =~ s/=f$/ FLOAT/;  # float
     printf "  --%-14s %s%s\n", $opt, $_->{DESC}, $def;
   }
   print "SOURCE\n  $URL\n";
