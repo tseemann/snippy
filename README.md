@@ -21,16 +21,16 @@ of Snippy results using the same reference and generate a core SNP alignment
 
 ## Quick Start
 ```
-% snippy --cpus 16 --outdir mysnps --ref Listeria.gbk --R1 FDA_R1.fastq.gz --R2 FDA_R2.fastq.gz
+% snippy --cpus 16 --outdir FDA --ref Listeria.gbk --R1 FDA_R1.fastq.gz --R2 FDA_R2.fastq.gz
 <cut>
 Walltime used: 3 min, 42 sec
-Results folder: mysnps
+Results folder: FDA
 Done.
 
-% ls mysnps
+% ls FDA
 snps.aligned.fa snps.bam snps.bam.bai snps.log snps.raw.vcf snps.sv.vcf snps.tab snps.vcf reference/
 
-% head -5 mysnps/snps.tab
+% head -5 FDA/snps.tab
 CHROM  POS     TYPE    REF   ALT    EVIDENCE        FTYPE STRAND NT_POS AA_POS LOCUS_TAG GENE PRODUCT EFFECT
 chr      5958  snp     A     G      G:44 A:0        CDS   +      41/600 13/200 ECO_0001  dnaA replication protein DnaA missense_variant c.548A>C p.Lys183Thr
 chr     35524  snp     G     T      T:73 G:1 C:1    tRNA  -   
@@ -39,8 +39,18 @@ chr    100541  del     CAAA  CAA    CAA:38 CAAA:1   CDS   +                    E
 plas      619  complex GATC  AATA   GATC:28 AATA:0  
 plas     3221  mnp     GA    CT     CT:39 CT:0      CDS   +                    ECO_p012  rep  hypothetical protein
 
-% snippy-core --prefix core mysnps1 mysnps2 mysnps3 mysnps4 
-Loaded 4 SNP tables.
+% snippy --cpus 16 --outdir CDC --ref Listeria.gbk --long ONT.fq.gz
+<cut>
+Results folder: CDC
+Done.
+
+% snippy --cpus 16 --outdir NSA --ref Listeria.gbk --asm spades.fasta
+<cut>
+Results folder: NSA
+Done.
+
+% snippy-core --fuzzy 0.95 FDA/ CDC/ NSA/
+Loaded 3 SNP tables.
 Found 2814 core SNPs from 96615 SNPs.
 
 % ls core.*
@@ -74,9 +84,7 @@ Format | Extensions | Consequences | Notes
 -------|------------|--------------|------
 FASTA | `.fa`, `.fna`, `.fasta` | No | Calls variants only (no gene/functional annotation)
 GenBank | `.gbk`, `.gbff` | Yes (`snpEff`) | Extracts annotations; populates `ANN` in `.vcf`/`.sv.vcf` and feature columns in `.tab`
-EMBL | `.embl` | Yes (`snpEff`) | Extracts annotations; populates `ANN` in `.vcf`/`.sv.vcf` and feature columns in `.tab`
-
-*(Standalone GFF3 files are not supported as `--ref`.)*
+GFF3 | `.gff`, `.gff3` | — | Currently unsupported
 
 ### Reads
 
