@@ -513,8 +513,8 @@ else {
   # - we can filter on $mincov because later samtools depth will
   #   replace any sites 0 < mincov < DP with 'N', and 0 with '-'.
 
-  my $fb_long = $long ? "-F 0.2 --use-best-n-alleles 4 --limit-coverage 200" : "-F 0.05";
-  $fbopt = "-p 2 -P 0 -C 2 $fb_long --min-coverage $mincov".
+  my $fb_mode = $long ? "-F 0.2 --limit-coverage 200" : "-F 0.05 --limit-coverage 250";
+  $fbopt = "-p 2 -P 0 -C 2 $fb_mode --use-best-n-alleles 4 --min-coverage $mincov".
            " --min-repeat-entropy 1.0 -q $basequal -m $mapqual --strict-vcf ".
            " $fbopt";  # append --fbopt from command line to override previous
 
