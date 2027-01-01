@@ -118,10 +118,7 @@ msg("Using reference: $reference");
 my $ref_fmt = guess_format($reference) or err("Could not guess format '$reference'");
 msg("Treating reference as '$ref_fmt' format.");
 
-if ($targets) {
-  -r $targets or err("Could not read BED file --targets '$targets'");
-  $targets = abs_path($targets);
-}
+$targets and err("Option --targets has been removed in Snippy 5.7; filter snps.vcf afterwards instead, e.g. 'bcftools view -T regions.bed snps.vcf > filtered.vcf'");
 
 $cpus > 0 or err("Invalid --cpus $cpus");
 msg("Will use $cpus CPU cores.");
@@ -472,8 +469,7 @@ if ($mincov == 0 && !$asm) {
 my $qfrac = '(FMT/QA[*:0])/(FMT/QA[*:0]+FMT/QR)';
 
 if ($asm) {
-  my $asm_tgt = $targets ? " | bcftools view -T \Q$targets\E -" : "";
-  run_cmd("paftools.js call -l 500 -L 500 -f $refdir/ref.fa -s $rgid \Q$asm_paf\E | bcftools norm -f $refdir/ref.fa -$asm_tgt > $prefix.raw.vcf");
+  run_cmd("paftools.js call -l 500 -L 500 -f $refdir/ref.fa -s $rgid \Q$asm_paf\E | bcftools norm -f $refdir/ref.fa - > $prefix.raw.vcf");
   open my $in_vcf,  '<', "$prefix.raw.vcf"  or err("Could not read $prefix.raw.vcf: $!");
   open my $out_vcf, '>', "$prefix.filt.vcf" or err("Could not write $prefix.filt.vcf: $!");
   while (<$in_vcf>) {
@@ -520,7 +516,6 @@ else {
   $fbopt = "-p 2 -P 0 -C 2 $fb_long --min-coverage $mincov".
            " --min-repeat-entropy 1.0 -q $basequal -m $mapqual --strict-vcf ".
            " $fbopt";  # append --fbopt from command line to override previous
-  $fbopt .= " --targets \Q$targets\E" if $targets;
 
   # rules to extract good variants from the above freebayes
   # Use base-quality-weighted allele fraction QA/(QA+QR) for both SNPs and indels
@@ -558,10 +553,9 @@ else {
     my $dysgu_wd = "$tmpdir/$EXE.$$.dysgu";
     my $dysgu_cpus = min(4, $cpus);
     my $dysgu_mode = $long ? '--mode nanopore-r10' : '--mode pe';
-    my $dysgu_tgt = $targets ? " --search \Q$targets\E" : "";
     push @call_cmd,
       "rm -rf \Q$dysgu_wd\E",
-      "dysgu run -p $dysgu_cpus $dysgu_mode$dysgu_tgt --diploid False $refdir/ref.fa \Q$dysgu_wd\E $prefix.bam -o $prefix.sv.raw.vcf",
+      "dysgu run -p $dysgu_cpus $dysgu_mode --diploid False $refdir/ref.fa \Q$dysgu_wd\E $prefix.bam -o $prefix.sv.raw.vcf",
       "rm -rf \Q$dysgu_wd\E",
       ;
   }
@@ -1016,7 +1010,7 @@ sub setOptions {
     {OPT=>"long|ont=s",  VAR=>\$long, DEFAULT=>'', DESC=>"High-quality long reads (ONT R10.4+ SUP / PacBio HiFi)"},
     {OPT=>"peil=s",  VAR=>\$peil, DEFAULT=>'', DESC=>"Reads, paired-end R1/R2 interleaved"},
     {OPT=>"bam=s",  VAR=>\$bam, DEFAULT=>'', DESC=>"Use this BAM/CRAM/SAM file instead of aligning reads"},
-    {OPT=>"targets=s",  VAR=>\$targets, DEFAULT=>'', DESC=>"Only call variants from this BED file"},
+    {OPT=>"targets=s",  VAR=>\$targets, DEFAULT=>'', DESC=>"REMOVED: filter snps.vcf afterwards with bcftools"},
     {OPT=>"subsample=f",  VAR=>\$subsample, DEFAULT=>1, DESC=>"Subsample FASTQ to this proportion"},
     'OUTPUT',
     {OPT=>"outdir=s",  VAR=>\$outdir, DEFAULT=>'',  DESC=>"Output folder"},
@@ -1068,6 +1062,7 @@ sub usage {
 
   foreach (@Options) {
     if (ref) {
+      next if $_->{DESC} =~ m/^REMOVED/;
       my $def = defined($_->{DEFAULT}) ? " (default '$_->{DEFAULT}')" : "";
       $def = ($_->{DEFAULT} ? ' (default ON)' : ' (default OFF)') if $_->{OPT} =~ m/!$/;
       my $opt = $_->{OPT};

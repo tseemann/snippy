@@ -249,7 +249,6 @@ Option | Default | Description
 `--minfrac` | `0.9` | Minimum base-quality-weighted allele fraction `QA/(QA+QR)` for both SNPs and indels (`0` = OFF).
 `--minqual` | `30` | Minimum VCF variant call quality (`QUAL` column).
 `--nosv` | OFF | Disables large-indel and structural variant calling with `dysgu` (skips `snps.sv.vcf` and large-indel merging).
-`--targets` | — | BED file of regions to restrict variant calling to (e.g. specific AMR loci from WGS data).
 
 
 # Core SNP phylogeny
@@ -391,15 +390,6 @@ snippy --subsample 0.1  ...
 <snip>
 Sub-sampling reads at rate 0.1
 <snip>
-```
-
-## Only calling SNPs in particular regions
-
-If you are looking for specific SNPs, say AMR related ones in particular genes
-in your reference genome, you can save much time by only calling variants there.
-Just put the regions of interest into a BED file:
-```
-snippy --targets sites.bed ...
 ```
 
 ## Finding SNPs between contigs
