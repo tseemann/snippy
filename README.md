@@ -11,7 +11,7 @@ Rapid haploid variant calling and core genome alignment
 
 <img src="snippy-logo.png" alt="Snippy logo" width="160" align="right" />
 
-Snippy finds SNPs between a haploid reference genome and your NGS sequence
+Snippy finds variants (SNPs, INDELs, SVs) between a haploid reference genome and your high-throughput sequence
 reads.  It will find both substitutions (snps) and insertions/deletions
 (indels).  It will use as many CPUs as you can give it on a single computer
 (tested to 64 cores).  It is designed with speed in mind, and produces a
@@ -28,7 +28,7 @@ Results folder: mysnps
 Done.
 
 % ls mysnps
-snps.aligned.fa snps.bam snps.bam.bai snps.log snps.raw.vcf snps.tab snps.vcf reference/
+snps.aligned.fa snps.bam snps.bam.bai snps.log snps.raw.vcf snps.sv.vcf snps.tab snps.vcf reference/
 ```
 
 ```
@@ -67,12 +67,42 @@ Check that all dependencies are installed and working:
 snippy --check
 ```
 
-# Calling SNPs
+# Calling variants
 
 ## Input Requirements
-* a reference genome in FASTA or GENBANK format (can be in multiple contigs)
-* sequence read file(s) in FASTQ or FASTA format (can be .gz compressed)
-* a folder to put the results in
+
+You must provide a reference genome (`--ref`), an output directory (`--outdir`),
+and **one** of the read/assembly input types below.
+
+### Reference
+
+Supply a haploid reference genome with `--ref` (or `--reference`). It may
+contain multiple contigs/replicons (e.g. chromosome + plasmids) and must be an
+uncompressed file in one of the following formats:
+
+* **FASTA** (`.fa`, `.fna`, `.fasta`) — calls variants only (no gene/functional consequences).
+* **GenBank** (`.gbk`, `.gbff`) or **EMBL** (`.embl`) — in addition to calling
+  variants, Snippy automatically extracts the genome annotations and runs
+  `snpEff` to predict variant consequences (`missense_variant`, `stop_gained`,
+  `frameshift_variant`, etc.), populating the `ANN` tag in `snps.vcf` /
+  `snps.sv.vcf` and the feature columns (`FTYPE`, `STRAND`, `NT_POS`, `AA_POS`,
+  `LOCUS_TAG`, `GENE`, `PRODUCT`, `EFFECT`) in `snps.tab`.
+
+*(Standalone GFF3 files are not supported as `--ref`.)*
+
+### Reads
+
+Choose **one** input mode (cannot be mixed in a single run):
+
+Option | Aliases | Data type | File format
+-------|---------|-----------|------------
+`--R1` & `--R2` | `--pe1`/`--left`, `--pe2`/`--right` | Paired-end short reads (e.g. Illumina) | FASTQ or FASTA (`.gz` supported)
+`--peil` | — | Interleaved paired-end short reads | FASTQ or FASTA (`.gz` supported)
+`--se` | `--single` | Single-end short reads (e.g. Illumina SE, IonTorrent) | FASTQ or FASTA (`.gz` supported)
+`--long` | `--ont` | High-accuracy long reads (ONT R10.4+ SUP, PacBio HiFi) | FASTQ or FASTA (`.gz` supported)
+`--asm` | `--assembly` | Assembled genome / contigs (fast `minimap2` + `paftools.js` alignment) | FASTA (`.gz` supported)
+`--ctgs` | `--contigs` | Assembled genome / contigs (shredded into 250 bp synthetic reads) | FASTA (`.gz` supported)
+`--bam` | — | Pre-aligned reads mapped to the same `--ref` (skips alignment) | BAM
 
 ## Output Files
 
@@ -142,6 +172,8 @@ EFFECT | The `snpEff` annotated consequence of this variant (ANN tag in .vcf)
 
 ## Variant Types
 
+### Short variants and resolved indels (`snps.vcf` / `snps.tab`)
+
 Type | Name | Example
 -----|------|-------------
 snp  | Single Nucleotide Polymorphism |  A => T
@@ -150,10 +182,30 @@ ins  | Insertion | ATT => AGTT
 del  | Deletion | ACGG => ACG
 complex | Combination of snp/mnp | ATTC => GTTA
 
+### Structural variants (`snps.sv.vcf`)
+
+Unless `--nosv` (or `--asm`) is set, Snippy also runs `dysgu` to detect large
+indels (≥30 bp) and structural variants, writing all `PASS` calls (annotated
+with `snpEff` if the reference has features) to `snps.sv.vcf`. Non-overlapping
+sequence-resolved `DEL` and `INS` calls are automatically merged into
+`snps.vcf` and `snps.tab` as `del` and `ins`, while symbolic SVs remain in
+`snps.sv.vcf`:
+
+`SVTYPE` | Name | Notes
+---------|------|------
+`DEL` | Large deletion (≥30 bp) | Sequence-resolved; also merged into `snps.vcf` / `snps.tab` as `del`
+`INS` | Large insertion (≥30 bp) | Sequence-resolved calls are also merged as `ins`; unresolved large insertions stay in `snps.sv.vcf` as symbolic `<INS>`
+`DUP` | Tandem duplication | Symbolic `<DUP>`, `snps.sv.vcf` only
+`INV` | Inversion | Symbolic `<INV>`, `snps.sv.vcf` only
+`BND` / `TRA` | Breakend / translocation | Inter-contig rearrangements (e.g. plasmid–chromosome), `snps.sv.vcf` only
+
 ## The variant caller
 
-The variant calling is done by
-[Freebayes](https://github.com/ekg/freebayes).
+Short variant calling is performed by
+[Freebayes](https://github.com/ekg/freebayes), and large indels / structural
+variants are called by [dysgu](https://github.com/kcleal/dysgu) (disable with
+`--nosv`). When using `--asm`, variants are called directly via whole-genome
+alignment with `minimap2 -cx asm5` and `paftools.js`.
 The key parameters under user control are:
 
 * `--mincov` - the minimum number of reads covering a site to be considered (default=0, AUTO: 20% of chromosomal median depth, clamped to 5–25; 10 for `--ctgs`)
@@ -212,20 +264,31 @@ to mean a read is "uniquely mapped".
 the alignment. This is to encourage global over local alignment, and is passed to the
 `samclip` tool.
 
-* `--mincov` and `--minfrac` are used to apply hard thresholds to the variant calling
-beyond the existing statistical measure. Both default to `0` (`AUTO`): `--mincov` is
-automatically set to 20% of the chromosomal median depth (clamped between 5 and 25, or
-10 for `--ctgs`), and `--minfrac` requires `>= 0.90` allele fraction for SNPs while
-relying on Freebayes' diploid `GT=1/1` call for indels. You can still set explicit
-values (e.g. `10` and `0.9`) to override auto-selection.
+* `--mincov` and `--minfrac` apply hard thresholds to variant calling beyond
+the statistical model. `--mincov` defaults to `0` (`AUTO`: 20% of the
+chromosomal median depth, clamped between 5 and 25, or 10 for `--ctgs`).
+`--minfrac` defaults to `0.9` (`0` = OFF) and requires a base-quality-weighted
+allele fraction `QA/(QA+QR)` of at least `--minfrac` for both SNPs and indels.
+You can set explicit values (e.g. `--mincov 10 --minfrac 0.9`) to override.
+
+* `--nosv` disables large-indel and structural variant calling with `dysgu`
+(skips `snps.sv.vcf` and large-indel merging).
+
+* `--long` (alias `--ont`) enables long-read mode for high-accuracy ONT R10.4+
+SUP or PacBio HiFi reads (`minimap2 -ax lr:hq` + Freebayes + `dysgu --mode nanopore-r10`).
 
 * `--targets` takes a BED file and only calls variants in those regions. Not normally needed
 unless you are only interested in variants in specific loci (eg. AMR genes) but are still
 performing WGS rather than amplicon sequencing.
 
-* `--contigs` allows you to call SNPs from contigs rather than reads. It shreds the contigs
-into synthetic reads, as to put the calls on even footing with other read samples in a 
+* `--contigs` (`--ctgs`) allows you to call SNPs from contigs rather than reads. It shreds the contigs
+into synthetic reads, to put the calls on even footing with other read samples in a
 multi-sample analysis.
+
+* `--asm` (alias `--assembly`) calls variants directly from an assembly/contigs FASTA using
+whole-genome alignment (`minimap2 -cx asm5` + `paftools.js`), which is much faster than
+`--ctgs` and handles large indels natively while producing the same `snippy-core`-compatible
+output files.
 
 
 # Core SNP phylogeny
@@ -331,6 +394,8 @@ or recombination-removal tool:
 * Use `--fuzzy` (a number `> 0` and `<= 1`, default `0.95`) to set the soft-core
   threshold passed to `coresnpfilter -c` when generating `core.aln`. Use
   `--fuzzy 1` for a strict 100% core SNP alignment.
+* Use `--complex` to align unequal-length `complex` variants (via Needleman-Wunsch)
+  and recover embedded SNPs instead of masking those positions as `-` (default).
 * If you want to mask certain regions of the genome, you can provide a BED file
   with the `--mask` parameter. Any SNPs in those regions will be excluded. This
   is common for genomes like *M.tuberculosis* where pesky repetitive PE/PPE/PGRS
@@ -399,6 +464,16 @@ core.aln core.full.aln ...
 
 This output folder is completely compatible with `snippy-core` so you can
 mix FASTQ and contig based `snippy` output folders to produce alignments.
+
+Alternatively, you can use `--asm` (alias `--assembly`) to align an assembly
+directly with `minimap2 -cx asm5` and call variants with `paftools.js`:
+
+```
+% snippy --outdir mut1 --ref ref.gbk --asm mut1.fasta
+```
+
+`--asm` is much faster than `--ctgs`, natively calls large indels without
+shredding, and produces the same `snippy-core`-compatible output files.
 
 ## Correcting assembly errors
 
