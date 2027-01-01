@@ -520,8 +520,10 @@ else {
            " $fbopt";  # append --fbopt from command line to override previous
 
   # rules to extract good variants from the above freebayes
-  # Use base-quality-weighted allele fraction QA/(QA+QR) for both SNPs and indels
-  my $bcf_filter = qq{FMT/GT="1/1" && QUAL>=$minqual && FMT/DP>=$mincov};
+  # Use base-quality-weighted allele fraction QA/(QA+QR) for both SNPs and indels;
+  # when minfrac > 0, rescue 0/1 calls that pass >=minfrac and normalize GT to 1/1
+  my $gt_ok = $minfrac > 0 ? qq{(FMT/GT="1/1" || FMT/GT="0/1")} : qq{FMT/GT="1/1"};
+  my $bcf_filter = qq{$gt_ok && QUAL>=$minqual && FMT/DP>=$mincov};
   $bcf_filter .= qq{ && $qfrac>=$minfrac} if $minfrac > 0;
 
   my $clipbam = "$tmpdir/$EXE.$$.clipped.bam";
@@ -536,11 +538,12 @@ else {
     "fasta_generate_regions.py $refdir/ref.fa.fai $chunk_size > $refdir/ref.txt",
     "freebayes-parallel $refdir/ref.txt $cpus $fbopt -f $refdir/ref.fa $fb_bam > $prefix.raw.vcf",
     ( $long ? () : "rm -f \Q$clipbam\E \Q$clipbam.bai\E" ),
-    # only keep homozygous, trim unused alt alleles, normalize REF/ALT and remove most tags
+    # only keep high-confidence calls, trim unused alt alleles, normalize REF/ALT and remove most tags
     "bcftools view --trim-alt-alleles $prefix.raw.vcf ".
      " | bcftools view --include '$bcf_filter' -".
      " | bcftools norm -f $refdir/ref.fa -".
-     " | bcftools annotate --remove '$KEEP_VCF_TAGS' > $prefix.filt.vcf",
+     " | bcftools annotate --remove '$KEEP_VCF_TAGS' -".
+     " | perl -F'\\t' -lane 'if (!/^#/ && defined \$F[9]) { \$F[9] =~ s/^0[\\/|]1(?=:|\$)/1\\/1/; } print join(\"\\t\", \@F)' > $prefix.filt.vcf",
   );
 
   my $run_sv = $sv && !$se && !$ctgs;
@@ -745,8 +748,9 @@ else {
   # QUAL issue: https://github.com/tseemann/snippy/issues/228
 
   my $het_bp = 0;
-  my $het_filter = qq{GT="het" || (GT="alt" && QUAL<$minqual)};
-  $het_filter .= qq{ || (GT="1/1" && $qfrac<$minfrac)} if $minfrac > 0;
+  my $het_filter = $minfrac > 0
+    ? qq{(GT="alt" && (QUAL<$minqual || $qfrac<$minfrac)) || (GT="het" && GT!="0/1")}
+    : qq{GT="het" || (GT="alt" && QUAL<$minqual)};
   open my $het_fh, '-|', 'bash', '-o', 'pipefail', '-c',
     qq{bcftools view --trim-alt-alleles $prefix.raw.vcf | bcftools query -i '$het_filter' -f '%CHROM\\t%POS\\t%REF\\n' -}
     or err("Could not run bcftools query: $!");

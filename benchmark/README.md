@@ -2,7 +2,7 @@
 
 Reproducible benchmark comparing variant calling accuracy (**TP, FP, FN, Precision, Recall, F1**) and runtime across 6 bacterial variant calling pipelines:
 
-1. **`snippy5`** — Latest Snippy `5.8.0` (`../bin/snippy`, FreeBayes + `delly` large-indel/SV calling)
+1. **`snippy5`** — Latest Snippy `5.8.1` (`../bin/snippy`, FreeBayes + `delly` large-indel/SV calling)
 2. **`snippy4`** — Legacy Snippy `4.6.0` (isolated conda env `snippy4`)
 3. **`nasp`** — Northern Arizona SNP Pipeline `1.2.0` (`BWA-mem` + `VarScan` + `nucmer` duplicate masking, isolated conda env `nasp`)
 4. **`cfsan`** — CFSAN SNP Pipeline `2.2.1` (`Bowtie2` + `samtools mpileup` + `VarScan mpileup2snp`, isolated conda env `cfsan`)
@@ -43,7 +43,7 @@ Outputs are written to `benchmark/results/benchmark_seed<SEED>.tsv` and `benchma
 
 | Caller | Category | TP | FP | FN | Precision | Recall | F1 | Total Time (s) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| `snippy5` | all | 1851 | 0 | 41 | 1.0000 | 0.9783 | **0.9890** | 18.1 |
+| `snippy5` | all | 1853 | 0 | 39 | 1.0000 | 0.9794 | **0.9896** | 18.1 |
 | `snippy4` | all | 1752 | 0 | 140 | 1.0000 | 0.9260 | **0.9616** | 20.4 |
 | `nasp` | all | 1731 | 0 | 161 | 1.0000 | 0.9149 | **0.9556** | 108.9 |
 | `cfsan` | all | 1700 | 0 | 192 | 1.0000 | 0.8985 | **0.9465** | 99.1 |
@@ -55,7 +55,7 @@ Outputs are written to `benchmark/results/benchmark_seed<SEED>.tsv` and `benchma
 | `cfsan` | snp | 1700 | 0 | 20 | 1.0000 | 0.9884 | **0.9942** | - |
 | `snvphyl` | snp | 1653 | 2 | 67 | 0.9988 | 0.9610 | **0.9796** | - |
 | `bcftools` | snp | 1691 | 0 | 29 | 1.0000 | 0.9831 | **0.9915** | - |
-| `snippy5` | small_indel | 82 | 0 | 4 | 1.0000 | 0.9535 | **0.9762** | - |
+| `snippy5` | small_indel | 84 | 0 | 2 | 1.0000 | 0.9767 | **0.9882** | - |
 | `snippy4` | small_indel | 72 | 0 | 14 | 1.0000 | 0.8372 | **0.9114** | - |
 | `nasp` | small_indel | 45 | 0 | 41 | 1.0000 | 0.5233 | **0.6870** | - |
 | `cfsan` | small_indel | 0 | 0 | 86 | 1.0000 | 0.0000 | **0.0000** | - |
@@ -74,13 +74,13 @@ Outputs are written to `benchmark/results/benchmark_seed<SEED>.tsv` and `benchma
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `gc35_low` | 20.3× | **0.9896** | 0.9478 | 0.9455 | 0.9421 | 0.9150 | 0.9636 |
 | `gc50_mid` | 48.3× | **0.9938** | 0.9778 | 0.9647 | 0.9524 | 0.9524 | 0.9821 |
-| `gc50_repeats` | 48.3× | **0.9827** | 0.9659 | 0.9623 | 0.9486 | 0.9348 | 0.9815 |
-| `gc65_high` | 20.9× | **0.9896** | 0.9546 | 0.9501 | 0.9432 | 0.9256 | 0.9680 |
+| `gc50_repeats` | 48.3× | **0.9838** | 0.9659 | 0.9623 | 0.9486 | 0.9348 | 0.9815 |
+| `gc65_high` | 20.9× | **0.9906** | 0.9546 | 0.9501 | 0.9432 | 0.9256 | 0.9680 |
 
 ### Key Findings
 
-- **Overall:** **`snippy5` (`5.8.0`) ranks #1 overall (F1 = 0.9890, 0 FP)** and **#1 on every single mini-genome** (`gc35_low` 0.9896, `gc50_mid` 0.9938, `gc50_repeats` 0.9827, `gc65_high` 0.9896).
+- **Overall:** **`snippy5` (`5.8.1`) ranks #1 overall (F1 = 0.9896, 0 FP)** and **#1 on every single mini-genome** (`gc35_low` 0.9896, `gc50_mid` 0.9938, `gc50_repeats` 0.9838, `gc65_high` 0.9906).
 - **SNPs (1,720 total):** **`snippy5` ranks #1 of all 6 callers (F1 = 0.9974, 0 FP, 9 FN)** — the only 9 missed SNPs are inside the 5× 1.2 kb duplicated repeats in `gc50_repeats` (MAPQ=0).
-- **Small indels (1–20 bp, 86 total):** `bcftools` (`0.9942`) and `snippy5` (`0.9762`, 0 FP) lead; `snippy4` gets `0.9114`, `nasp` `0.6870`, and `cfsan` / `snvphyl` are SNP-only (`0.0000`).
+- **Small indels (1–20 bp, 86 total):** `bcftools` (`0.9942`) and `snippy5` (`0.9882`, 84/86, 0 FP) lead; `snippy4` gets `0.9114`, `nasp` `0.6870`, and `cfsan` / `snvphyl` are SNP-only (`0.0000`).
 - **Large indels (30–250 bp, 86 total):** **`snippy5` (`delly`) achieves 1.0000 precision (0 FP) and F1 = 0.8056** (58/86 recalled) — more than 2.2× `bcftools` (`0.3619`) and 17× `snippy4` (`0.0455`), while `nasp`, `cfsan`, and `snvphyl` detect 0/86.
 - **Runtime (4 mini-genomes total):** `bcftools` (12.2 s) < `snippy5` (**18.1 s**, faster than `snippy4`!) < `snippy4` (20.4 s) < `snvphyl` (24.9 s) << `cfsan` (99.1 s) < `nasp` (108.9 s).
