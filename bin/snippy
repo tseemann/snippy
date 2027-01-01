@@ -546,18 +546,27 @@ else {
      " | bcftools annotate --remove '$KEEP_VCF_TAGS' > $prefix.filt.vcf",
   );
 
-  if ($sv) {
+  my $run_sv = $sv && !$se && !$ctgs;
+  if ($run_sv && $bam) {
+    my $has_pe = qx(samtools view -f 1 $prefix.bam 2>/dev/null | head -n 1);
+    if (!$has_pe) {
+      msg("Skipping dysgu SV calling: input BAM has no paired-end reads");
+      $run_sv = 0;
+    }
+  }
+  if ($run_sv) {
     my $dysgu_wd = "$tmpdir/$EXE.$$.dysgu";
     my $dysgu_cpus = min(4, $cpus);
-    my $dysgu_mode = $long ? '--mode nanopore-r10'
-                   : ($se || $ctgs) ? '--mode pe --paired False'
-                   : '--mode pe';
+    my $dysgu_mode = $long ? '--mode nanopore-r10' : '--mode pe';
     my $dysgu_tgt = $targets ? " --search \Q$targets\E" : "";
     push @call_cmd,
       "rm -rf \Q$dysgu_wd\E",
       "dysgu run -p $dysgu_cpus $dysgu_mode$dysgu_tgt --diploid False $refdir/ref.fa \Q$dysgu_wd\E $prefix.bam -o $prefix.sv.raw.vcf",
       "rm -rf \Q$dysgu_wd\E",
       ;
+  }
+  elsif ($sv && ($se || $ctgs)) {
+    msg("Skipping dysgu SV calling: requires paired-end or --long reads");
   }
 
   run_cmd($_) for @call_cmd;
