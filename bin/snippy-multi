@@ -41,7 +41,7 @@ while (<$tabfh>) {
   }
   else {
     if ($r1 =~ m/\.(?:fa|fasta|fna|fsa|fas)(?:\.gz)?$/i) {
-      push @cmd, "$snippy --ctgs '$q1'";
+      push @cmd, "$snippy --asm '$q1'";
     }
     else {
       push @cmd, "$snippy --se '$q1'";
