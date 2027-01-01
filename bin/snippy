@@ -1077,7 +1077,7 @@ sub usage {
       print "$_\n";
     }      
   }
-  print "SOURCE\n  $URL - $AUTHOR\n";
+  print "HOMEPAGE\n  $URL\n";
   exit($exitcode);
 }
 

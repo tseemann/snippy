@@ -120,7 +120,7 @@ sub usage {
     $opt =~ s/=f$/ FLOAT/;
     printf "  --%-14s %s%s\n", $opt, $_->{DESC}, $def;
   }
-  print "SOURCE\n  $URL\n";
+  print "HOMEPAGE\n  $URL\n";
   exit($exitcode);
 }
  

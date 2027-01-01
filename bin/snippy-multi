@@ -82,7 +82,7 @@ sub show_help {
     "    <ID> <tab> <SE.f[ast]q[.gz]>",
     "    <ID> <tab> <assembly.{fa,fasta,fna}[.gz]>",
     "  Lines beginning with '#' will be ignored.",
-    "SOURCE",
+    "HOMEPAGE",
     "  $URL",
   );
   exit($exit);

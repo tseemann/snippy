@@ -226,7 +226,7 @@ sub usage {
     $opt =~ s/=f$/ FLOAT/;
     printf "  --%-16s %s%s\n", $opt, $_->{DESC}, $def;
   }
-  print "SOURCE\n  https://github.com/tseemann/snippy\n";
+  print "HOMEPAGE\n  https://github.com/tseemann/snippy\n";
   exit($exitcode);
 }
  
