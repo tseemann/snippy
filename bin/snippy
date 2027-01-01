@@ -473,10 +473,9 @@ $fbopt .= " --targets \Q$targets\E" if $targets;
 
 # rules to extract good variants from the above freebayes
 # Use base-quality-weighted allele fraction QA/(QA+QR) for both SNPs and indels
-my $eff_minfrac = $minfrac > 0 ? $minfrac : 0.90;
-msg("Auto-selected --minfrac $eff_minfrac (quality-weighted QA/(QA+QR))") if $minfrac == 0;
 my $qfrac = '(FMT/QA[*:0])/(FMT/QA[*:0]+FMT/QR)';
-my $bcf_filter = qq{FMT/GT="1/1" && QUAL>=$minqual && FMT/DP>=$mincov && $qfrac>=$eff_minfrac};
+my $bcf_filter = qq{FMT/GT="1/1" && QUAL>=$minqual && FMT/DP>=$mincov};
+$bcf_filter .= qq{ && $qfrac>=$minfrac} if $minfrac > 0;
 
 my @cmd = (
   # call variants
@@ -552,7 +551,8 @@ close $depth_fh or err("samtools depth failed (exit $?)");
 # QUAL issue: https://github.com/tseemann/snippy/issues/228
 
 my $het_bp = 0;
-my $het_filter = qq{GT="het" || (GT="alt" && QUAL<$minqual) || (GT="1/1" && $qfrac<$eff_minfrac)};
+my $het_filter = qq{GT="het" || (GT="alt" && QUAL<$minqual)};
+$het_filter .= qq{ || (GT="1/1" && $qfrac<$minfrac)} if $minfrac > 0;
 open my $het_fh, '-|', 'bash', '-o', 'pipefail', '-c',
   qq{bcftools view --trim-alt-alleles $prefix.raw.vcf | bcftools query -i '$het_filter' -f '%CHROM\\t%POS\\t%REF\\n' -}
   or err("Could not run bcftools query: $!");
@@ -833,7 +833,7 @@ sub setOptions {
     {OPT=>"mapqual=i",  VAR=>\$mapqual,  DEFAULT=>60,  DESC=>"Minimum read mapping quality to consider"},
     {OPT=>"basequal=i", VAR=>\$basequal, DEFAULT=>13,  DESC=>"Minimum base quality to consider"},
     {OPT=>"mincov=i",   VAR=>\$mincov,   DEFAULT=>0,   DESC=>"Minimum site depth for calling alleles (0=AUTO)"},
-    {OPT=>"minfrac=f",  VAR=>\$minfrac,  DEFAULT=>0,   DESC=>"Minimum proportion for variant evidence (0=AUTO)"},
+    {OPT=>"minfrac=f",  VAR=>\$minfrac,  DEFAULT=>0.9, DESC=>"Minimum quality-weighted proportion for variant evidence (0=OFF)"},
     {OPT=>"minqual=f",  VAR=>\$minqual,  DEFAULT=>30,  DESC=>"Minimum QUALITY in VCF column 6"},
     {OPT=>"maxsoft=i",  VAR=>\$maxsoft,  DEFAULT=>10,  DESC=>"Maximum soft clipping to allow"},
     {OPT=>"bwaopt=s",   VAR=>\$bwaopt,   DEFAULT=>'',  DESC=>"Extra BWA MEM options, eg. -x pacbio"},
