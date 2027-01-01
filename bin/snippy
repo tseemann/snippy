@@ -471,18 +471,12 @@ $fbopt = "-p 2 -P 0 -C 2 -F 0.05 --min-coverage $mincov".
          " $fbopt";  # append --fbopt from command line to override previous
 $fbopt .= " --targets \Q$targets\E" if $targets;
 
-# rules to extract good SNPs from the above freebayes
-# When --minfrac 0 (AUTO), require >=0.90 allele fraction for SNPs only (protecting
-# against collapsed repeats/mixtures) while relying on Freebayes GT="1/1" for indels.
-my $AUTO_SNP_MINFRAC = 0.90;
-my $bcf_filter;
-if ($minfrac > 0) {
-  $bcf_filter = qq{FMT/GT="1/1" && QUAL>=$minqual && FMT/DP>=$mincov && (FMT/AO[*:0])/(FMT/DP)>=$minfrac};
-}
-else {
-  $bcf_filter = qq{FMT/GT="1/1" && QUAL>=$minqual && FMT/DP>=$mincov && (TYPE!="snp" || (FMT/AO[*:0])/(FMT/DP)>=$AUTO_SNP_MINFRAC)};
-  msg("Auto-selected --minfrac: $AUTO_SNP_MINFRAC for SNPs, Freebayes GT=1/1 for indels");
-}
+# rules to extract good variants from the above freebayes
+# Use base-quality-weighted allele fraction QA/(QA+QR) for both SNPs and indels
+my $eff_minfrac = $minfrac > 0 ? $minfrac : 0.90;
+msg("Auto-selected --minfrac $eff_minfrac (quality-weighted QA/(QA+QR))") if $minfrac == 0;
+my $qfrac = '(FMT/QA[*:0])/(FMT/QA[*:0]+FMT/QR)';
+my $bcf_filter = qq{FMT/GT="1/1" && QUAL>=$minqual && FMT/DP>=$mincov && $qfrac>=$eff_minfrac};
 
 my @cmd = (
   # call variants
@@ -558,13 +552,7 @@ close $depth_fh or err("samtools depth failed (exit $?)");
 # QUAL issue: https://github.com/tseemann/snippy/issues/228
 
 my $het_bp = 0;
-my $het_filter = qq{GT="het" || (GT="alt" && QUAL<$minqual)};
-if ($minfrac > 0) {
-  $het_filter .= qq{ || (GT="1/1" && (FMT/AO[*:0])/(FMT/DP)<$minfrac)};
-}
-else {
-  $het_filter .= qq{ || (GT="1/1" && TYPE="snp" && (FMT/AO[*:0])/(FMT/DP)<$AUTO_SNP_MINFRAC)};
-}
+my $het_filter = qq{GT="het" || (GT="alt" && QUAL<$minqual) || (GT="1/1" && $qfrac<$eff_minfrac)};
 open my $het_fh, '-|', 'bash', '-o', 'pipefail', '-c',
   qq{bcftools view --trim-alt-alleles $prefix.raw.vcf | bcftools query -i '$het_filter' -f '%CHROM\\t%POS\\t%REF\\n' -}
   or err("Could not run bcftools query: $!");
