@@ -157,7 +157,7 @@ The key parameters under user control are:
 
 * `--mincov` - the minimum number of reads covering a site to be considered (default=0, AUTO: 20% of chromosomal median depth, clamped to 5–25; 10 for `--ctgs`)
 * `--minfrac` - the minimum proportion of those reads which must differ from the reference (default=0, AUTO: 0.90 for SNPs, Freebayes `GT=1/1` for indels)
-* `--minqual` - the minimum VCF variant call "quality" (default=100)
+* `--minqual` - the minimum VCF variant call "quality" (default=30)
 
 ## Looking at variants in detail with `snippy-vcf_report`
 

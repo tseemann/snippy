@@ -846,7 +846,7 @@ sub setOptions {
     {OPT=>"basequal=i", VAR=>\$basequal, DEFAULT=>13,  DESC=>"Minimum base quality to consider"},
     {OPT=>"mincov=i",   VAR=>\$mincov,   DEFAULT=>0,   DESC=>"Minimum site depth for calling alleles (0=AUTO)"},
     {OPT=>"minfrac=f",  VAR=>\$minfrac,  DEFAULT=>0,   DESC=>"Minimum proportion for variant evidence (0=AUTO)"},
-    {OPT=>"minqual=f",  VAR=>\$minqual,  DEFAULT=>100, DESC=>"Minimum QUALITY in VCF column 6"},
+    {OPT=>"minqual=f",  VAR=>\$minqual,  DEFAULT=>30,  DESC=>"Minimum QUALITY in VCF column 6"},
     {OPT=>"maxsoft=i",  VAR=>\$maxsoft,  DEFAULT=>10,  DESC=>"Maximum soft clipping to allow"},
     {OPT=>"bwaopt=s",   VAR=>\$bwaopt,   DEFAULT=>'',  DESC=>"Extra BWA MEM options, eg. -x pacbio"},
     {OPT=>"fbopt=s",    VAR=>\$fbopt,    DEFAULT=>'',  DESC=>"Extra Freebayes options, eg. --theta 1E-6 --read-snp-limit 2"},
