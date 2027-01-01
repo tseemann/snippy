@@ -98,7 +98,7 @@ Extension | Description
 `.bam` | The alignments in [BAM](http://en.wikipedia.org/wiki/SAMtools) format. Includes unmapped, multimapping reads. Excludes duplicates.
 `.bam.bai` | Index for the .bam file
 `.log` | A log file with the commands run and their outputs
-`.aligned.fa` | A version of the reference but with `-` at positions with `depth=0` and `N` for `0 < depth < --mincov` (**does not have variants**)
+`.aligned.fa` | A version of the reference with substitution variants applied, `-` at positions with `depth=0`, `N` for `0 < depth < --mincov`, and `n` for heterozygous/low-qual sites (no indels)
 `.raw.vcf` | The unfiltered variant calls from Freebayes
 
 ### v5.x only

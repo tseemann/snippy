@@ -693,7 +693,7 @@ run_cmd($_) for @cmd;
 # produce the depth-masked reference
 #   . start with a sequence full of "-"
 #   . if coverage < mindepth add "N"
-#   . else add "[AGTC]" as appropriate (*** but NOT the SNPS ***)
+#   . else add "[AGTC]" from consensus.subs.fa (SNPs applied, no indels)
 
 # this is the reference with SNPs applied (not indels)
 my $subbed = load_fasta_hash("$prefix.consensus.subs.fa");
