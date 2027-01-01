@@ -556,15 +556,12 @@ else {
       "rm -rf \Q$dysgu_wd\E",
       "dysgu run -p $dysgu_cpus $dysgu_mode --diploid False $refdir/ref.fa \Q$dysgu_wd\E $prefix.bam -o $prefix.sv.raw.vcf",
       "rm -rf \Q$dysgu_wd\E",
-      ( $nfeat > 0
-        ? "bcftools view -f PASS $prefix.sv.raw.vcf | snpEff ann -noLog -noStats -no-downstream -no-upstream -no-utr -c $refdir/snpeff.config -dataDir . ref - > $prefix.sv.vcf"
-        : "bcftools view -f PASS $prefix.sv.raw.vcf > $prefix.sv.vcf" ),
       ;
   }
 
   run_cmd($_) for @call_cmd;
 
-  # Merge non-overlapping sequence-resolved dysgu DEL/INS into $prefix.filt.vcf
+  # Filter PASS dysgu SVs (fixing empty-VCF header) and merge sequence-resolved DEL/INS into $prefix.filt.vcf
   if ($sv && -r "$prefix.sv.raw.vcf") {
     my %fb_pos;
     open my $fb_fh, '<', "$prefix.filt.vcf" or err("Could not read $prefix.filt.vcf: $!");
@@ -576,12 +573,23 @@ else {
     close $fb_fh;
 
     my @add_sv;
+    my $n_sv_pass = 0;
+    my $sv_pass_fn = "$prefix.sv.pass.vcf";
     open my $sv_fh, '<', "$prefix.sv.raw.vcf" or err("Could not read $prefix.sv.raw.vcf: $!");
+    open my $sv_out, '>', $sv_pass_fn or err("Could not write $sv_pass_fn: $!");
     while (<$sv_fh>) {
-      next if m/^#/;
+      if (m/^#/) {
+        # dysgu omits the sample name after FORMAT when 0 events are found
+        s/^(#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT)\r?\n$/$1\t$rgid\n/;
+        print $sv_out $_;
+        next;
+      }
+      my $line = $_;
       chomp;
       my($chr, $pos, undef, $ref, $alt, $qual, $flt, $info, $fmt, $sam) = split m/\t/;
       next unless defined $flt && $flt eq 'PASS';
+      print $sv_out $line;
+      $n_sv_pass++;
       my %ikv = map { split m/=/, $_, 2 } grep { m/=/ } split m/;/, $info;
       my $svtype = $ikv{SVTYPE} // '';
       next unless $svtype eq 'DEL' || $svtype eq 'INS';
@@ -608,7 +616,16 @@ else {
                          'GT:DP:RO:AO', "1/1:$dp:$ro:$ao") . "\n";
     }
     close $sv_fh;
+    close $sv_out;
     unlink "$prefix.sv.raw.vcf";
+
+    if ($nfeat > 0 && $n_sv_pass > 0) {
+      run_cmd("snpEff ann -noLog -noStats -no-downstream -no-upstream -no-utr -c $refdir/snpeff.config -dataDir . ref $sv_pass_fn > $prefix.sv.vcf");
+      unlink $sv_pass_fn;
+    }
+    else {
+      rename($sv_pass_fn, "$prefix.sv.vcf") or err("Could not rename $sv_pass_fn to $prefix.sv.vcf: $!");
+    }
 
     if (@add_sv) {
       msg("Merging", scalar(@add_sv), "sequence-resolved large indels from dysgu into $prefix.filt.vcf");
