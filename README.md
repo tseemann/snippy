@@ -5,7 +5,7 @@
 [![Conda Downloads](https://img.shields.io/conda/dn/bioconda/snippy)](https://anaconda.org/bioconda/snippy)
 
 # Snippy
-Rapid haploid variant calling and core genome alignment
+Rapid microbial reference-based haploid variant calling and core genome alignment from short reads, long reads, and genome assemblies
 
 ## Synopsis
 
@@ -45,6 +45,10 @@ Found 2814 core SNPs from 96615 SNPs.
 
 % ls core.*
 core.aln core.full.aln core.tab core.txt core.vcf
+
+% iqtree --pathogen -s core.full.aln --prefix core -T AUTO
+<cut>
+Maximum likelihood tree: core.treefile
 ```
 
 # Installation
@@ -56,23 +60,21 @@ snippy --version
 snippy --check
 ```
 
-# Calling variants
+# Running Snippy
 
-## Input Requirements
+## Input files
 
 ### Reference
 
 Supply a haploid reference genome with `--ref` (or `--reference`). It may
-contain multiple contigs/replicons (e.g. chromosome + plasmids) and must be an
-uncompressed file in one of the following formats:
+contain multiple contigs/replicons (e.g. chromosome + plasmids) and must be
+uncompressed:
 
-* **FASTA** (`.fa`, `.fna`, `.fasta`) — calls variants only (no gene/functional consequences).
-* **GenBank** (`.gbk`, `.gbff`) or **EMBL** (`.embl`) — in addition to calling
-  variants, Snippy automatically extracts the genome annotations and runs
-  `snpEff` to predict variant consequences (`missense_variant`, `stop_gained`,
-  `frameshift_variant`, etc.), populating the `ANN` tag in `snps.vcf` /
-  `snps.sv.vcf` and the feature columns (`FTYPE`, `STRAND`, `NT_POS`, `AA_POS`,
-  `LOCUS_TAG`, `GENE`, `PRODUCT`, `EFFECT`) in `snps.tab`.
+Format | Extensions | Consequences | Notes
+-------|------------|--------------|------
+FASTA | `.fa`, `.fna`, `.fasta` | No | Calls variants only (no gene/functional annotation)
+GenBank | `.gbk`, `.gbff` | Yes (`snpEff`) | Extracts annotations; populates `ANN` in `.vcf`/`.sv.vcf` and feature columns in `.tab`
+EMBL | `.embl` | Yes (`snpEff`) | Extracts annotations; populates `ANN` in `.vcf`/`.sv.vcf` and feature columns in `.tab`
 
 *(Standalone GFF3 files are not supported as `--ref`.)*
 
@@ -80,15 +82,15 @@ uncompressed file in one of the following formats:
 
 Choose **one** input mode (cannot be mixed in a single run):
 
-Option | Aliases | Data type | File format
--------|---------|-----------|------------
-`--R1` & `--R2` | `--pe1`/`--left`, `--pe2`/`--right` | Paired-end short reads (e.g. Illumina) | FASTQ or FASTA (`.gz` supported)
-`--peil` | — | Interleaved paired-end short reads | FASTQ or FASTA (`.gz` supported)
-`--se` | `--single` | Single-end short reads (e.g. Illumina SE, IonTorrent) | FASTQ or FASTA (`.gz` supported)
-`--long` | `--ont` | High-accuracy long reads (ONT R10.4+ SUP, PacBio HiFi) | FASTQ or FASTA (`.gz` supported)
-`--asm` | `--assembly` | Assembled genome / contigs (fast `minimap2` + `paftools.js` alignment) | FASTA (`.gz` supported)
-`--ctgs` | `--contigs` | Assembled genome / contigs (shredded into 250 bp synthetic reads) | FASTA (`.gz` supported)
-`--bam` | — | Pre-aligned reads mapped to the same `--ref` (skips alignment) | BAM
+Option | Data type | File format
+-------|-----------|------------
+`--R1` & `--R2` | Paired-end short reads (e.g. Illumina) | FASTQ or FASTA (`.gz` supported)
+`--peil` | Interleaved paired-end short reads | FASTQ or FASTA (`.gz` supported)
+`--se` | Single-end short reads (e.g. Illumina SE, IonTorrent) | FASTQ or FASTA (`.gz` supported)
+`--long` | High-accuracy long reads (ONT R10.4+ SUP, PacBio HiFi) | FASTQ or FASTA (`.gz` supported)
+`--asm` | Assembled genome / contigs (fast `minimap2` + `paftools.js` alignment) | FASTA (`.gz` supported)
+`--ctgs` | Assembled genome / contigs (shredded into 250 bp synthetic reads) | FASTA (`.gz` supported)
+`--bam` | Pre-aligned reads mapped to the same `--ref` (skips alignment) | BAM
 
 ## Output Files
 
