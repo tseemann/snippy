@@ -564,7 +564,8 @@ else {
     open my $fb_fh, '<', "$prefix.filt.vcf" or err("Could not read $prefix.filt.vcf: $!");
     while (<$fb_fh>) {
       next if m/^#/;
-      my($chr, $pos) = split m/\t/;
+      my($chr, $pos, undef, $ref, $alt) = split m/\t/;
+      next if length($ref) == length($alt); # don't let nearby SNPs/MNPs suppress large indels
       push @{ $fb_pos{$chr} }, $pos;
     }
     close $fb_fh;
