@@ -212,7 +212,7 @@ sub usage {
 
   print "SYNOPSIS\n  $EXE $VERSION - Convert MNP,COMPLEX into SNP and ignore INS,DEL\n",
         "USAGE\n",
-        "  $EXE [options] in.vcf > out.vcf\n",
+        "  $EXE [opts] in.vcf > out.vcf\n",
         "OPTIONS\n";
   foreach (@Options) {
     my $def = defined($_->{DEFAULT}) ? " (default '$_->{DEFAULT}')" : "";

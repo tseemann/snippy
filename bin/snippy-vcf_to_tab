@@ -215,7 +215,7 @@ sub usage {
 
   print "SYNOPSIS\n  $EXE $VERSION - Convert Snippy VCF into TSV with column breakdown\n",
         "USAGE\n",
-        "  $EXE [options] --ref ref.fa [--gff ref.gff] --vcf snps.vcf > snps.tab\n",
+        "  $EXE [opts] --ref ref.fa [--gff ref.gff] --vcf snps.vcf > snps.tab\n",
         "OPTIONS\n";
   foreach (@Options) {
     my $def = defined($_->{DEFAULT}) ? " (default '$_->{DEFAULT}')" : "";

@@ -106,7 +106,7 @@ sub usage {
 
   print "SYNOPSIS\n  $EXE $VERSION - Output BED for runs of selected characters\n",
         "USAGE\n",
-        "  $EXE [options] snps.aligned.fa > snps.unaligned.bed\n",
+        "  $EXE [opts] snps.aligned.fa > snps.unaligned.bed\n",
         "OPTIONS\n";
   foreach (@Options) {
     my $def = defined($_->{DEFAULT}) ? " (default '$_->{DEFAULT}')" : "";

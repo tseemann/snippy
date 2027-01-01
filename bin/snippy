@@ -1055,10 +1055,10 @@ sub usage {
 
   print "SYNOPSIS\n  $EXE $VERSION - $SYNOPSIS\n",
         "USAGE\n",
-        "  $EXE [options] --outdir <dir> --ref <ref> --R1 <R1.fq.gz> --R2 <R2.fq.gz>\n",
-        "  $EXE [options] --outdir <dir> --ref <ref> --long <ont.fq.gz>\n",
-        "  $EXE [options] --outdir <dir> --ref <ref> --asm <genome.fa>\n",
-        "  $EXE [options] --outdir <dir> --ref <ref> --bam <reads.bam>\n",
+        "  $EXE [opts] --outdir <dir> --ref <ref> --R1 <R1.fq.gz> --R2 <R2.fq.gz>\n",
+        "  $EXE [opts] --outdir <dir> --ref <ref> --long <ont.fq.gz>\n",
+        "  $EXE [opts] --outdir <dir> --ref <ref> --asm <genome.fa>\n",
+        "  $EXE [opts] --outdir <dir> --ref <ref> --bam <reads.bam>\n",
         "";
 
   foreach (@Options) {

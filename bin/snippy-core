@@ -558,7 +558,7 @@ sub usage {
 
   print "SYNOPSIS\n  $EXE $VERSION - Build whole+core genome alignment from Snippy folders\n",
         "USAGE\n",
-        "  $EXE [options] --ref <ref.fa> <snippy1> <snippy2> ...\n",
+        "  $EXE [opts] --ref <ref.fa> <snippy1> <snippy2> ...\n",
         "OPTIONS\n";
   foreach (@Options) {
     next if $_->{DESC} =~ m/^Legacy/;

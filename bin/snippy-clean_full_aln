@@ -78,7 +78,7 @@ sub usage {
 
   print "SYNOPSIS\n  $EXE $VERSION - Replace non-[ACGTN-] chars with '$to'\n",
         "USAGE\n",
-        "  $EXE [options] core.full.aln > clean.full.aln\n",
+        "  $EXE [opts] core.full.aln > clean.full.aln\n",
         "OPTIONS\n";
   foreach (@Options) {
     my $def = defined($_->{DEFAULT}) ? " (default '$_->{DEFAULT}')" : "";

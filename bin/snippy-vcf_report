@@ -114,9 +114,9 @@ sub usage {
 
   print "SYNOPSIS\n  $EXE $VERSION - Generate a visual alignment report for each variant in a VCF\n",
         "USAGE\n",
-        "  $EXE [options] --auto > snps.report.txt  # from a snippy folder\n",
-        "  $EXE [options] --vcf snps.vcf --bam aln.bam --ref ref.fa > snps.report.txt\n",
-        "  $EXE [options] --vcf snps.vcf --bam aln.bam --ref ref.fa --html > snps.report.html\n",
+        "  $EXE [opts] --auto > snps.report.txt  # from a snippy folder\n",
+        "  $EXE [opts] --vcf snps.vcf --bam aln.bam --ref ref.fa > snps.report.txt\n",
+        "  $EXE [opts] --vcf snps.vcf --bam aln.bam --ref ref.fa --html > snps.report.html\n",
         "OPTIONS\n";
   foreach (@Options) {
     my $def = defined($_->{DEFAULT}) ? " (default '$_->{DEFAULT}')" : "";
