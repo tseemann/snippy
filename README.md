@@ -22,13 +22,6 @@ of Snippy results using the same reference and generate a core SNP alignment
 ## Quick Start
 ```
 % snippy --cpus 16 --outdir FDA --ref Listeria.gbk --R1 FDA_R1.fastq.gz --R2 FDA_R2.fastq.gz
-<cut>
-Walltime used: 3 min, 42 sec
-Results folder: FDA
-Done.
-
-% ls FDA
-snps.aligned.fa snps.bam snps.bam.bai snps.log snps.raw.vcf snps.sv.vcf snps.tab snps.vcf reference/
 
 % head -5 FDA/snps.tab
 CHROM  POS     TYPE    REF   ALT    EVIDENCE        FTYPE STRAND NT_POS AA_POS LOCUS_TAG GENE PRODUCT EFFECT
@@ -44,10 +37,7 @@ plas     3221  mnp     GA    CT     CT:39 CT:0      CDS   +                    E
 Results folder: CDC
 Done.
 
-% snippy --cpus 16 --outdir NSA --ref Listeria.gbk --asm spades.fasta
-<cut>
-Results folder: NSA
-Done.
+% snippy --outdir NSA --ref Listeria.gbk --asm spades.fasta
 
 % snippy-core --fuzzy 0.95 FDA/ CDC/ NSA/
 Loaded 3 SNP tables.
@@ -57,8 +47,7 @@ Found 2814 core SNPs from 96615 SNPs.
 core.aln core.full.aln core.tab core.txt core.vcf
 
 % iqtree --pathogen -s core.full.aln --prefix core -T AUTO
-<cut>
-Maximum likelihood tree: core.treefile
+# open Newick file "core.treefile" in your treeviewer
 ```
 
 # Installation
