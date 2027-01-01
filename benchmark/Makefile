@@ -3,8 +3,7 @@ SHELL := /bin/bash
 SEED       ?= 42
 CPUS       ?= 4
 DEPTH      ?= 50
-SEQ_SYS    ?= HSXt
-READ_LEN   ?= 150
+DATASETS   ?= NS50_150PE,MSv3_250PE,HS20_100PE,GA2_75PE,MinS_50SE
 GC_SIGMA   ?= 0.11
 SNP_RATE   ?= 0.002
 INDEL_RATE ?= 0.0002
@@ -25,8 +24,7 @@ all:
 		--seed $(SEED) \
 		--cpus $(CPUS) \
 		--depth $(DEPTH) \
-		--seq-sys $(SEQ_SYS) \
-		--read-len $(READ_LEN) \
+		--datasets $(DATASETS) \
 		--gc-sigma $(GC_SIGMA) \
 		--snp-rate $(SNP_RATE) \
 		--indel-rate $(INDEL_RATE) \

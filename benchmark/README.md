@@ -1,6 +1,6 @@
 # Snippy v5 Multi-Caller Mini-Genome Benchmark
 
-Reproducible benchmark comparing variant calling accuracy (**TP, FP, FN, Precision, Recall, F1**) and runtime across 6 bacterial variant calling pipelines:
+Reproducible benchmark comparing variant calling accuracy (**TP, FP, FN, Precision, Recall, F1**) across 6 bacterial variant calling pipelines, 5 diverse mini-genomes, and 5 Illumina sequencing platforms:
 
 1. **`snippy5`** — Latest Snippy `5.8.1` (`../bin/snippy`, FreeBayes + `delly` large-indel/SV calling)
 2. **`snippy4`** — Legacy Snippy `4.6.0` (isolated conda env `snippy4`)
@@ -9,9 +9,9 @@ Reproducible benchmark comparing variant calling accuracy (**TP, FP, FN, Precisi
 5. **`snvphyl`** — SNVPhyl (`SMALT` + `FreeBayes` & `bcftools` consensus + `MUMmer` repeat masking, isolated conda env `snvphyl`)
 6. **`bcftools`** — Vanilla `bwa mem` + `samtools markdup` + `bcftools mpileup | bcftools call --ploidy 1 -mv` (`QUAL>=30 && FMT/DP>=10`)
 
-## Mini-Genome Suite
+## Mini-Genome Suite (5 Mini-Genomes, 2,372 Truth Variants)
 
-`make_minigenomes.py` generates 4 deterministic synthetic microbial mini-genomes from `--seed`:
+`make_minigenomes.py` generates 5 deterministic synthetic microbial mini-genomes from `--seed`:
 
 | Mini-genome | Composition | Size |
 |---|---|---|
@@ -19,8 +19,21 @@ Reproducible benchmark comparing variant calling accuracy (**TP, FP, FN, Precisi
 | `gc50_mid` | 50% GC chromosome + 48% GC plasmid | 200 kb + 20 kb |
 | `gc65_high` | 65% GC chromosome + 63% GC plasmid | 200 kb + 20 kb |
 | `gc50_repeats` | 50% GC chromosome with 5× 1.2 kb IS-like repeats + homopolymers | 200 kb |
+| `gc50_complex` | 50% GC chromosome with 20 planted 3–6 bp STR loci (14 expansions, 6 contractions), 10 MNPs, and 10 unequal-length complex delins | 200 kb |
 
-Known variants are injected at a single rate (`--snp-rate 0.002`, `--indel-rate 0.0002`), with indels evenly distributed across 4 size classes (`1–5 bp`, `6–20 bp`, `30–100 bp`, `101–250 bp`, half deletions and half insertions). Reads are simulated with `art_illumina -ss HSXt` (`2×150 bp` PE, `50×` nominal peak coverage, seeded from `--seed`; ART's `NS50` built-in profile caps at 75 bp) followed by deterministic **Nextera XT-style GC-bias read-pair thinning**: each read pair is retained with probability `exp(-0.5 * ((gc - 0.50) / 0.11)^2)` based on pair GC fraction, reducing effective depth to ~20–21× on `gc35_low` and `gc65_high` (with local low-coverage dips) versus ~48× on `gc50_mid` and `gc50_repeats`. Calls are evaluated against ground-truth VCFs using `rtg vcfeval --squash-ploidy`.
+Known variants are injected at a single rate (`--snp-rate 0.002`, `--indel-rate 0.0002`), with indels evenly distributed across 4 size classes (`1–5 bp`, `6–20 bp`, `30–100 bp`, `101–250 bp`, half deletions and half insertions).
+
+## Sequencing Datasets (50× Peak + Nextera XT GC Bias σ=0.11)
+
+Reads are simulated with `art_illumina` across 5 Illumina platforms, followed by deterministic **Nextera XT-style GC-bias thinning** (`P(keep) = exp(-0.5 * ((gc - 0.50) / 0.11)^2)`), reducing effective depth to ~20–23× on `gc35_low` and `gc65_high` versus ~42–48× on 50% GC genomes:
+
+1. **`NS50_150PE`** — NextSeq 500 v2 `2×150 bp` PE (`profiles/NS50_150_R1/R2.txt`, 350 bp insert)
+2. **`MSv3_250PE`** — MiSeq v3 `2×250 bp` PE overlapping (`-ss MSv3`, 350 bp insert → 150 bp overlap + noisy 3' ends)
+3. **`HS20_100PE`** — HiSeq 2000 `2×100 bp` PE (`-ss HS20`, 300 bp insert)
+4. **`GA2_75PE`** — GenomeAnalyzer II `2×75 bp` PE (`-ss GA2`, 250 bp insert, noisy legacy Illumina)
+5. **`MinS_50SE`** — MiniSeq `1×50 bp` SE (`-ss MinS`, single-end)
+
+Calls are evaluated against ground-truth VCFs using `rtg vcfeval --squash-ploidy`.
 
 ## Reproducing with Any Seed
 
@@ -28,59 +41,148 @@ Known variants are injected at a single rate (`--snp-rate 0.002`, `--indel-rate 
 # 1. Create isolated envs for snippy4, nasp, cfsan, and snvphyl (one-time)
 make -C benchmark envs
 
-# 2. Run with default seed (42)
+# 2. Run all 5 datasets with default seed (42)
 make -C benchmark all SEED=42 CPUS=4
 
 # 3. Reproduce with a different seed
 make -C benchmark all SEED=123 CPUS=4
 ```
 
-Outputs are written to `benchmark/results/benchmark_seed<SEED>.tsv` and `benchmark/results/summary_seed<SEED>.md`.
+Outputs are written to `benchmark/results/benchmark_seed<SEED>.tsv` and `benchmark/results/summary_seed<SEED>.md`. Completed runs are cached per `(dataset, genome, caller)` (pass `--force` to recompute).
 
-## Results (`SEED=42`, 50× peak 2×150 bp HSXt, Nextera XT GC bias σ=0.11)
+---
 
-### Aggregate Across All 4 Mini-Genomes (1,892 truth variants: 1,720 SNPs, 86 small indels, 86 large indels)
+## Results (`SEED=42`, 5 mini-genomes, 2,372 truth variants)
 
-| Caller | Category | TP | FP | FN | Precision | Recall | F1 | Total Time (s) |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| `snippy5` | all | 1853 | 0 | 39 | 1.0000 | 0.9794 | **0.9896** | 18.1 |
-| `snippy4` | all | 1752 | 0 | 140 | 1.0000 | 0.9260 | **0.9616** | 20.4 |
-| `nasp` | all | 1731 | 0 | 161 | 1.0000 | 0.9149 | **0.9556** | 108.9 |
-| `cfsan` | all | 1700 | 0 | 192 | 1.0000 | 0.8985 | **0.9465** | 99.1 |
-| `snvphyl` | all | 1653 | 2 | 239 | 0.9988 | 0.8737 | **0.9321** | 24.9 |
-| `bcftools` | all | 1795 | 0 | 97 | 1.0000 | 0.9487 | **0.9737** | 12.2 |
-| `snippy5` | snp | 1711 | 0 | 9 | 1.0000 | 0.9948 | **0.9974** | - |
-| `snippy4` | snp | 1678 | 0 | 42 | 1.0000 | 0.9756 | **0.9876** | - |
-| `nasp` | snp | 1686 | 0 | 34 | 1.0000 | 0.9802 | **0.9900** | - |
-| `cfsan` | snp | 1700 | 0 | 20 | 1.0000 | 0.9884 | **0.9942** | - |
-| `snvphyl` | snp | 1653 | 2 | 67 | 0.9988 | 0.9610 | **0.9796** | - |
-| `bcftools` | snp | 1691 | 0 | 29 | 1.0000 | 0.9831 | **0.9915** | - |
-| `snippy5` | small_indel | 84 | 0 | 2 | 1.0000 | 0.9767 | **0.9882** | - |
-| `snippy4` | small_indel | 72 | 0 | 14 | 1.0000 | 0.8372 | **0.9114** | - |
-| `nasp` | small_indel | 45 | 0 | 41 | 1.0000 | 0.5233 | **0.6870** | - |
-| `cfsan` | small_indel | 0 | 0 | 86 | 1.0000 | 0.0000 | **0.0000** | - |
-| `snvphyl` | small_indel | 0 | 0 | 86 | 1.0000 | 0.0000 | **0.0000** | - |
-| `bcftools` | small_indel | 85 | 0 | 1 | 1.0000 | 0.9884 | **0.9942** | - |
-| `snippy5` | large_indel | 58 | 0 | 28 | 1.0000 | 0.6744 | **0.8056** | - |
-| `snippy4` | large_indel | 2 | 0 | 84 | 1.0000 | 0.0233 | **0.0455** | - |
-| `nasp` | large_indel | 0 | 0 | 86 | 1.0000 | 0.0000 | **0.0000** | - |
-| `cfsan` | large_indel | 0 | 0 | 86 | 1.0000 | 0.0000 | **0.0000** | - |
-| `snvphyl` | large_indel | 0 | 0 | 86 | 1.0000 | 0.0000 | **0.0000** | - |
-| `bcftools` | large_indel | 19 | 0 | 67 | 1.0000 | 0.2209 | **0.3619** | - |
+All tables are sorted by **best performing at top** (highest All F1), with the **best value in each column <u>underlined and bold</u>**.
 
-### Per-Genome All-Variant F1 (showing Nextera XT GC depth drop)
+### Cross-Platform Overview — All-Variant F1 (sorted by Mean F1)
 
-| Genome | Eff. Depth | `snippy5` | `snippy4` | `nasp` | `cfsan` | `snvphyl` | `bcftools` |
+| Caller | Mean F1 | `NS50_150PE` | `MSv3_250PE` | `HS20_100PE` | `GA2_75PE` | `MinS_50SE` | Total FPs |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `gc35_low` | 20.3× | **0.9896** | 0.9478 | 0.9455 | 0.9421 | 0.9150 | 0.9636 |
-| `gc50_mid` | 48.3× | **0.9938** | 0.9778 | 0.9647 | 0.9524 | 0.9524 | 0.9821 |
-| `gc50_repeats` | 48.3× | **0.9838** | 0.9659 | 0.9623 | 0.9486 | 0.9348 | 0.9815 |
-| `gc65_high` | 20.9× | **0.9906** | 0.9546 | 0.9501 | 0.9432 | 0.9256 | 0.9680 |
+| `snippy5` | <u>**0.9723**</u> | <u>**0.9906**</u> | <u>**0.9898**</u> | <u>**0.9815**</u> | 0.9601 | <u>**0.9397**</u> | 1 |
+| `bcftools` | 0.9544 | 0.9740 | 0.9443 | 0.9652 | <u>**0.9614**</u> | 0.9269 | 32 |
+| `snippy4` | 0.9393 | 0.9691 | 0.9380 | 0.9560 | 0.9240 | 0.9092 | <u>**0**</u> |
+| `cfsan` | 0.9259 | 0.9398 | 0.9181 | 0.9381 | 0.9219 | 0.9114 | 31 |
+| `nasp` | 0.9255 | 0.9510 | 0.9044 | 0.9399 | 0.9206 | 0.9116 | 45 |
+| `snvphyl` | 0.8269 | 0.9229 | 0.9029 | 0.9125 | 0.5044 | 0.8917 | 6 |
 
-### Key Findings
+---
 
-- **Overall:** **`snippy5` (`5.8.1`) ranks #1 overall (F1 = 0.9896, 0 FP)** and **#1 on every single mini-genome** (`gc35_low` 0.9896, `gc50_mid` 0.9938, `gc50_repeats` 0.9838, `gc65_high` 0.9906).
-- **SNPs (1,720 total):** **`snippy5` ranks #1 of all 6 callers (F1 = 0.9974, 0 FP, 9 FN)** — the only 9 missed SNPs are inside the 5× 1.2 kb duplicated repeats in `gc50_repeats` (MAPQ=0).
-- **Small indels (1–20 bp, 86 total):** `bcftools` (`0.9942`) and `snippy5` (`0.9882`, 84/86, 0 FP) lead; `snippy4` gets `0.9114`, `nasp` `0.6870`, and `cfsan` / `snvphyl` are SNP-only (`0.0000`).
-- **Large indels (30–250 bp, 86 total):** **`snippy5` (`delly`) achieves 1.0000 precision (0 FP) and F1 = 0.8056** (58/86 recalled) — more than 2.2× `bcftools` (`0.3619`) and 17× `snippy4` (`0.0455`), while `nasp`, `cfsan`, and `snvphyl` detect 0/86.
-- **Runtime (4 mini-genomes total):** `bcftools` (12.2 s) < `snippy5` (**18.1 s**, faster than `snippy4`!) < `snippy4` (20.4 s) < `snvphyl` (24.9 s) << `cfsan` (99.1 s) < `nasp` (108.9 s).
+### 1. `NS50_150PE` — NextSeq 500 2×150 bp PE
+
+| Caller | All F1 | All TP | All FP | All FN | SNP F1 | Small Indel F1 | Large Indel F1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `snippy5` | <u>**0.9906**</u> | <u>**2328**</u> | <u>**0**</u> | <u>**44**</u> | <u>**0.9953**</u> | <u>**0.9960**</u> | <u>**0.8156**</u> |
+| `bcftools` | 0.9740 | 2252 | <u>**0**</u> | 120 | 0.9802 | 0.9389 | 0.3817 |
+| `snippy4` | 0.9691 | 2230 | <u>**0**</u> | 142 | 0.9872 | 0.9756 | 0.2333 |
+| `nasp` | 0.9510 | 2156 | 6 | 216 | 0.9795 | 0.5907 | 0.0187 |
+| `cfsan` | 0.9398 | 2107 | 5 | 265 | 0.9859 | 0.0000 | 0.0000 |
+| `snvphyl` | 0.9229 | 2034 | 2 | 338 | 0.9788 | 0.0000 | 0.0000 |
+
+Per-genome All-Variant F1 (`NS50_150PE`):
+
+| Caller | `gc35_low` (20.2x) | `gc50_complex` (48.3x) | `gc50_mid` (48.3x) | `gc50_repeats` (48.3x) | `gc65_high` (21.1x) |
+|---|---:|---:|---:|---:|---:|
+| `snippy5` | <u>**0.9927**</u> | <u>**0.9905**</u> | <u>**0.9938**</u> | <u>**0.9838**</u> | <u>**0.9917**</u> |
+| `bcftools` | 0.9569 | 0.9841 | 0.9832 | 0.9815 | 0.9647 |
+| `snippy4` | 0.9512 | 0.9841 | 0.9800 | 0.9708 | 0.9591 |
+| `nasp` | 0.9421 | 0.9370 | 0.9636 | 0.9635 | 0.9501 |
+| `cfsan` | 0.9363 | 0.9165 | 0.9524 | 0.9486 | 0.9455 |
+| `snvphyl` | 0.9052 | 0.9091 | 0.9524 | 0.9348 | 0.9124 |
+
+---
+
+### 2. `MSv3_250PE` — MiSeq v3 2×250 bp PE (overlapping, noisy 3' ends)
+
+| Caller | All F1 | All TP | All FP | All FN | SNP F1 | Small Indel F1 | Large Indel F1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `snippy5` | <u>**0.9898**</u> | <u>**2324**</u> | <u>**0**</u> | <u>**48**</u> | <u>**0.9920**</u> | <u>**0.9714**</u> | <u>**0.9128**</u> |
+| `bcftools` | 0.9443 | 2128 | 7 | 244 | 0.9477 | 0.9308 | 0.5578 |
+| `snippy4` | 0.9380 | 2095 | <u>**0**</u> | 277 | 0.9602 | 0.8947 | 0.1071 |
+| `cfsan` | 0.9181 | 2019 | 7 | 353 | 0.9640 | 0.0000 | 0.0000 |
+| `nasp` | 0.9044 | 1962 | 5 | 410 | 0.9336 | 0.5137 | 0.0000 |
+| `snvphyl` | 0.9029 | 1953 | 1 | 419 | 0.9588 | 0.0000 | 0.0000 |
+
+Per-genome All-Variant F1 (`MSv3_250PE`):
+
+| Caller | `gc35_low` (20.8x) | `gc50_complex` (48.4x) | `gc50_mid` (48.4x) | `gc50_repeats` (48.5x) | `gc65_high` (21.7x) |
+|---|---:|---:|---:|---:|---:|
+| `snippy5` | <u>**0.9778**</u> | <u>**0.9969**</u> | <u>**0.9969**</u> | <u>**0.9931**</u> | <u>**0.9843**</u> |
+| `bcftools` | 0.8757 | 0.9763 | 0.9864 | 0.9873 | 0.8886 |
+| `snippy4` | 0.8598 | 0.9798 | 0.9767 | 0.9696 | 0.8962 |
+| `cfsan` | 0.8757 | 0.9155 | 0.9524 | 0.9500 | 0.8962 |
+| `nasp` | 0.8181 | 0.9391 | 0.9603 | 0.9623 | 0.8295 |
+| `snvphyl` | 0.8462 | 0.9091 | 0.9524 | 0.9348 | 0.8678 |
+
+---
+
+### 3. `HS20_100PE` — HiSeq 2000 2×100 bp PE
+
+| Caller | All F1 | All TP | All FP | All FN | SNP F1 | Small Indel F1 | Large Indel F1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `snippy5` | <u>**0.9815**</u> | <u>**2286**</u> | <u>**0**</u> | <u>**86**</u> | <u>**0.9943**</u> | 0.9277 | <u>**0.6497**</u> |
+| `bcftools` | 0.9652 | 2219 | 7 | 153 | 0.9788 | <u>**0.9308**</u> | 0.1071 |
+| `snippy4` | 0.9560 | 2172 | <u>**0**</u> | 200 | 0.9828 | 0.8545 | 0.0000 |
+| `nasp` | 0.9399 | 2111 | 9 | 261 | 0.9754 | 0.3855 | 0.0000 |
+| `cfsan` | 0.9381 | 2100 | 5 | 272 | 0.9842 | 0.0000 | 0.0000 |
+| `snvphyl` | 0.9125 | 1991 | 1 | 381 | 0.9684 | 0.0000 | 0.0000 |
+
+Per-genome All-Variant F1 (`HS20_100PE`):
+
+| Caller | `gc35_low` (20.8x) | `gc50_complex` (47.6x) | `gc50_mid` (47.6x) | `gc50_repeats` (47.5x) | `gc65_high` (21.5x) |
+|---|---:|---:|---:|---:|---:|
+| `snippy5` | <u>**0.9853**</u> | <u>**0.9798**</u> | <u>**0.9874**</u> | 0.9732 | <u>**0.9811**</u> |
+| `bcftools` | 0.9535 | 0.9687 | 0.9767 | <u>**0.9791**</u> | 0.9490 |
+| `snippy4` | 0.9386 | 0.9700 | 0.9746 | 0.9586 | 0.9374 |
+| `nasp` | 0.9327 | 0.9247 | 0.9569 | 0.9536 | 0.9327 |
+| `cfsan` | 0.9374 | 0.9165 | 0.9524 | 0.9448 | 0.9398 |
+| `snvphyl` | 0.8874 | 0.9091 | 0.9524 | 0.9348 | 0.8770 |
+
+---
+
+### 4. `GA2_75PE` — GenomeAnalyzer II 2×75 bp PE (noisy)
+
+| Caller | All F1 | All TP | All FP | All FN | SNP F1 | Small Indel F1 | Large Indel F1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `bcftools` | <u>**0.9614**</u> | <u>**2207**</u> | 12 | <u>**165**</u> | 0.9823 | <u>**0.8871**</u> | 0.0000 |
+| `snippy5` | 0.9601 | 2191 | 1 | 181 | <u>**0.9908**</u> | 0.5922 | <u>**0.3939**</u> |
+| `snippy4` | 0.9240 | 2037 | <u>**0**</u> | 335 | 0.9617 | 0.5176 | 0.0000 |
+| `cfsan` | 0.9219 | 2036 | 9 | 336 | 0.9678 | 0.0000 | 0.0000 |
+| `nasp` | 0.9206 | 2035 | 14 | 337 | 0.9604 | 0.2517 | 0.0000 |
+| `snvphyl` | 0.5044 | 800 | <u>**0**</u> | 1572 | 0.5479 | 0.0000 | 0.0000 |
+
+Per-genome All-Variant F1 (`GA2_75PE`):
+
+| Caller | `gc35_low` (22.3x) | `gc50_complex` (46.9x) | `gc50_mid` (46.9x) | `gc50_repeats` (46.8x) | `gc65_high` (23.3x) |
+|---|---:|---:|---:|---:|---:|
+| `bcftools` | 0.9468 | 0.9513 | <u>**0.9746**</u> | <u>**0.9756**</u> | <u>**0.9603**</u> |
+| `snippy5` | <u>**0.9546**</u> | <u>**0.9566**</u> | 0.9691 | 0.9623 | 0.9580 |
+| `snippy4` | 0.8705 | 0.9485 | 0.9647 | 0.9486 | 0.8835 |
+| `cfsan` | 0.8975 | 0.9136 | 0.9524 | 0.9399 | 0.9062 |
+| `nasp` | 0.8874 | 0.9163 | 0.9546 | 0.9436 | 0.9012 |
+| `snvphyl` | 0.1240 | 0.6921 | 0.6937 | 0.6826 | 0.1131 |
+
+---
+
+### 5. `MinS_50SE` — MiniSeq 1×50 bp SE
+
+| Caller | All F1 | All TP | All FP | All FN | SNP F1 | Small Indel F1 | Large Indel F1 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `snippy5` | <u>**0.9397**</u> | <u>**2102**</u> | <u>**0**</u> | <u>**270**</u> | <u>**0.9876**</u> | 0.4051 | 0.0000 |
+| `bcftools` | 0.9269 | 2054 | 6 | 318 | 0.9559 | <u>**0.7059**</u> | 0.0000 |
+| `nasp` | 0.9116 | 1996 | 11 | 376 | 0.9533 | 0.2329 | 0.0000 |
+| `cfsan` | 0.9114 | 1990 | 5 | 382 | 0.9572 | 0.0000 | 0.0000 |
+| `snippy4` | 0.9092 | 1977 | <u>**0**</u> | 395 | 0.9572 | 0.3742 | 0.0000 |
+| `snvphyl` | 0.8917 | 1910 | 2 | 462 | 0.9474 | 0.0000 | 0.0000 |
+
+Per-genome All-Variant F1 (`MinS_50SE`):
+
+| Caller | `gc35_low` (21.4x) | `gc50_complex` (42.0x) | `gc50_mid` (41.9x) | `gc50_repeats` (42.1x) | `gc65_high` (22.0x) |
+|---|---:|---:|---:|---:|---:|
+| `snippy5` | <u>**0.9316**</u> | 0.9189 | 0.9591 | 0.9448 | <u>**0.9432**</u> |
+| `bcftools` | 0.8835 | <u>**0.9380**</u> | <u>**0.9680**</u> | <u>**0.9573**</u> | 0.8848 |
+| `nasp` | 0.8731 | 0.9162 | 0.9547 | 0.9398 | 0.8721 |
+| `cfsan` | 0.8705 | 0.9165 | 0.9524 | 0.9372 | 0.8783 |
+| `snippy4` | 0.8544 | 0.9189 | 0.9591 | 0.9436 | 0.8652 |
+| `snvphyl` | 0.8238 | 0.9091 | 0.9514 | 0.9348 | 0.8309 |

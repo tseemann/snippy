@@ -57,63 +57,130 @@ def fasta_total_bp(fa: Path) -> int:
     return total
 
 
+DATASETS: dict[str, dict[str, object]] = {
+    "NS50_150PE": {
+        "seq_sys": "NS50",
+        "qprof1": BENCH_DIR / "profiles" / "NS50_150_R1.txt",
+        "qprof2": BENCH_DIR / "profiles" / "NS50_150_R2.txt",
+        "read_len": 150,
+        "frag_mean": 350,
+        "frag_sd": 50,
+        "paired": True,
+        "label": "NextSeq 500 2x150bp PE (NS50)",
+    },
+    "MSv3_250PE": {
+        "seq_sys": "MSv3",
+        "read_len": 250,
+        "frag_mean": 350,
+        "frag_sd": 40,
+        "paired": True,
+        "label": "MiSeq v3 2x250bp PE overlapping (MSv3, noisy 3' ends)",
+    },
+    "HS20_100PE": {
+        "seq_sys": "HS20",
+        "read_len": 100,
+        "frag_mean": 300,
+        "frag_sd": 50,
+        "paired": True,
+        "label": "HiSeq 2000 2x100bp PE (HS20)",
+    },
+    "GA2_75PE": {
+        "seq_sys": "GA2",
+        "read_len": 75,
+        "frag_mean": 250,
+        "frag_sd": 40,
+        "paired": True,
+        "label": "GenomeAnalyzer II 2x75bp PE (GA2, noisy)",
+    },
+    "MinS_50SE": {
+        "seq_sys": "MinS",
+        "read_len": 50,
+        "paired": False,
+        "label": "MiniSeq 1x50bp SE (MinS)",
+    },
+    "HSXt_150PE": {
+        "seq_sys": "HSXt",
+        "read_len": 150,
+        "frag_mean": 350,
+        "frag_sd": 50,
+        "paired": True,
+        "label": "HiSeqX 2x150bp PE (HSXt)",
+    },
+}
+
+
 def apply_nextera_gc_bias(
     raw_r1: Path,
-    raw_r2: Path,
+    raw_r2: Path | None,
     out_r1: Path,
-    out_r2: Path,
+    out_r2: Path | None,
     seed: int,
     gc_opt: float = 0.50,
     gc_sigma: float = 0.11,
 ) -> tuple[int, int, int]:
     """
-    Thin simulated paired-end reads according to a Nextera XT-like Gaussian GC
-    coverage curve centered at gc_opt (default 50% GC) with width gc_sigma:
+    Thin simulated reads (PE pairs or SE reads) according to a Nextera XT-like
+    Gaussian GC coverage curve centered at gc_opt (default 50% GC) with width gc_sigma:
       P(keep) = exp(-0.5 * ((gc - gc_opt) / gc_sigma)^2)
-    Returns (kept_pairs, total_pairs, kept_bases).
+    Returns (kept_units, total_units, kept_bases).
     """
     rng = random.Random(seed + 10_007)
     inv_2s2 = 0.5 / (gc_sigma * gc_sigma)
-    total_pairs = 0
-    kept_pairs = 0
+    total_units = 0
+    kept_units = 0
     kept_bases = 0
 
-    with raw_r1.open() as f1, raw_r2.open() as f2, out_r1.open("w") as o1, out_r2.open("w") as o2:
-        while True:
-            h1 = f1.readline()
-            if not h1:
-                break
-            s1 = f1.readline()
-            p1 = f1.readline()
-            q1 = f1.readline()
+    if raw_r2 is not None and out_r2 is not None:
+        with raw_r1.open() as f1, raw_r2.open() as f2, out_r1.open("w") as o1, out_r2.open("w") as o2:
+            while True:
+                h1 = f1.readline()
+                if not h1:
+                    break
+                s1 = f1.readline()
+                p1 = f1.readline()
+                q1 = f1.readline()
 
-            h2 = f2.readline()
-            s2 = f2.readline()
-            p2 = f2.readline()
-            q2 = f2.readline()
+                h2 = f2.readline()
+                s2 = f2.readline()
+                p2 = f2.readline()
+                q2 = f2.readline()
 
-            total_pairs += 1
-            seq1 = s1.strip().upper()
-            seq2 = s2.strip().upper()
-            n_bp = len(seq1) + len(seq2)
-            if n_bp == 0:
-                continue
-            gc = (seq1.count("G") + seq1.count("C") + seq2.count("G") + seq2.count("C")) / n_bp
-            d = gc - gc_opt
-            p_keep = math.exp(-inv_2s2 * d * d)
-            if rng.random() < p_keep:
-                o1.write(h1)
-                o1.write(s1)
-                o1.write(p1)
-                o1.write(q1)
-                o2.write(h2)
-                o2.write(s2)
-                o2.write(p2)
-                o2.write(q2)
-                kept_pairs += 1
-                kept_bases += n_bp
+                total_units += 1
+                seq1 = s1.strip().upper()
+                seq2 = s2.strip().upper()
+                n_bp = len(seq1) + len(seq2)
+                if n_bp == 0:
+                    continue
+                gc = (seq1.count("G") + seq1.count("C") + seq2.count("G") + seq2.count("C")) / n_bp
+                d = gc - gc_opt
+                if rng.random() < math.exp(-inv_2s2 * d * d):
+                    o1.write(h1 + s1 + p1 + q1)
+                    o2.write(h2 + s2 + p2 + q2)
+                    kept_units += 1
+                    kept_bases += n_bp
+    else:
+        with raw_r1.open() as f1, out_r1.open("w") as o1:
+            while True:
+                h1 = f1.readline()
+                if not h1:
+                    break
+                s1 = f1.readline()
+                p1 = f1.readline()
+                q1 = f1.readline()
 
-    return kept_pairs, total_pairs, kept_bases
+                total_units += 1
+                seq1 = s1.strip().upper()
+                n_bp = len(seq1)
+                if n_bp == 0:
+                    continue
+                gc = (seq1.count("G") + seq1.count("C")) / n_bp
+                d = gc - gc_opt
+                if rng.random() < math.exp(-inv_2s2 * d * d):
+                    o1.write(h1 + s1 + p1 + q1)
+                    kept_units += 1
+                    kept_bases += n_bp
+
+    return kept_units, total_units, kept_bases
 
 
 def simulate_reads(
@@ -122,79 +189,100 @@ def simulate_reads(
     depth: int,
     seed: int,
     seq_sys: str = "NS50",
-    read_len: int = 75,
+    read_len: int = 150,
+    paired: bool = True,
+    frag_mean: int = 350,
+    frag_sd: int = 50,
+    qprof1: Path | None = None,
+    qprof2: Path | None = None,
     gc_bias: bool = True,
     gc_sigma: float = 0.11,
-) -> tuple[Path, Path, float]:
-    tag = f"{seq_sys}_l{read_len}_d{depth}" + (f"_gc{gc_sigma:.2f}" if gc_bias else "_flat")
+) -> tuple[Path, Path | None, float]:
+    mode = "PE" if paired else "SE"
+    tag = f"{seq_sys}_l{read_len}_{mode}_d{depth}" + (f"_gc{gc_sigma:.2f}" if gc_bias else "_flat")
     out_r1 = reads_dir / f"{tag}_R1.fq"
-    out_r2 = reads_dir / f"{tag}_R2.fq"
+    out_r2 = (reads_dir / f"{tag}_R2.fq") if paired else None
     genome_bp = fasta_total_bp(mut_fa)
 
-    if out_r1.exists() and out_r2.exists():
+    if out_r1.exists() and (out_r2 is None or out_r2.exists()):
         kept_bases = 0
-        with out_r1.open() as fh:
-            for i, line in enumerate(fh):
-                if i % 4 == 1:
-                    kept_bases += len(line.strip())
-        with out_r2.open() as fh:
-            for i, line in enumerate(fh):
-                if i % 4 == 1:
-                    kept_bases += len(line.strip())
+        for p in ([out_r1, out_r2] if out_r2 is not None else [out_r1]):
+            with p.open() as fh:
+                for i, line in enumerate(fh):
+                    if i % 4 == 1:
+                        kept_bases += len(line.strip())
         return out_r1, out_r2, kept_bases / max(1, genome_bp)
 
-    raw_prefix = reads_dir / f"raw_{tag}_R"
-    raw_r1 = Path(f"{raw_prefix}1.fq")
-    raw_r2 = Path(f"{raw_prefix}2.fq")
-    frag_mean = 300 if read_len <= 100 else 350
-    run(
-        f"art_illumina -ss {seq_sys} -p -na -i '{mut_fa}' -l {read_len} -f {depth} "
-        f"-m {frag_mean} -s 50 -rs {seed} -o '{raw_prefix}' >/dev/null 2>&1"
+    prof_args = (
+        f"-1 '{qprof1}' -2 '{qprof2}'"
+        if (qprof1 is not None and qprof2 is not None)
+        else f"-ss {seq_sys}"
     )
+    if paired:
+        raw_prefix = reads_dir / f"raw_{tag}_R"
+        raw_r1 = Path(f"{raw_prefix}1.fq")
+        raw_r2: Path | None = Path(f"{raw_prefix}2.fq")
+        run(
+            f"art_illumina {prof_args} -p -na -i '{mut_fa}' -l {read_len} -f {depth} "
+            f"-m {frag_mean} -s {frag_sd} -rs {seed} -o '{raw_prefix}' >/dev/null 2>&1"
+        )
+    else:
+        raw_prefix = reads_dir / f"raw_{tag}_SE"
+        raw_r1 = Path(f"{raw_prefix}.fq")
+        raw_r2 = None
+        run(
+            f"art_illumina {prof_args} -na -i '{mut_fa}' -l {read_len} -f {depth} "
+            f"-rs {seed} -o '{raw_prefix}' >/dev/null 2>&1"
+        )
 
     if gc_bias:
         kept, total, kept_bases = apply_nextera_gc_bias(
             raw_r1, raw_r2, out_r1, out_r2, seed=seed, gc_opt=0.50, gc_sigma=gc_sigma
         )
         raw_r1.unlink(missing_ok=True)
-        raw_r2.unlink(missing_ok=True)
+        if raw_r2 is not None:
+            raw_r2.unlink(missing_ok=True)
         eff_depth = kept_bases / max(1, genome_bp)
         pct = 100.0 * kept / max(1, total)
+        unit = "pairs" if paired else "reads"
         print(
-            f"  [sim {mut_fa.parent.name}] {seq_sys} 2x{read_len}bp + Nextera GC bias (sigma={gc_sigma}): "
-            f"kept {kept}/{total} pairs ({pct:.1f}%), effective depth {eff_depth:.1f}x",
+            f"  [sim {mut_fa.parent.name}] {seq_sys} {'2x' if paired else '1x'}{read_len}bp {mode} "
+            f"+ Nextera GC bias (sigma={gc_sigma}): kept {kept}/{total} {unit} ({pct:.1f}%), eff_depth {eff_depth:.1f}x",
             flush=True,
         )
         return out_r1, out_r2, eff_depth
 
     raw_r1.rename(out_r1)
-    raw_r2.rename(out_r2)
+    if raw_r2 is not None and out_r2 is not None:
+        raw_r2.rename(out_r2)
     return out_r1, out_r2, float(depth)
 
 
-def run_snippy5(ref_fa: Path, r1: Path, r2: Path, outdir: Path, cpus: int, env: dict[str, str]) -> tuple[Path, float]:
+def run_snippy5(ref_fa: Path, r1: Path, r2: Path | None, outdir: Path, cpus: int, env: dict[str, str]) -> tuple[Path, float]:
     if outdir.exists():
         shutil.rmtree(outdir)
+    read_args = f"--R1 '{r1}' --R2 '{r2}'" if r2 is not None else f"--se '{r1}'"
     elapsed = run(
         f"'{REPO_DIR / 'bin' / 'snippy'}' --cpus {cpus} --ram 8 --force --quiet "
-        f"--outdir '{outdir}' --ref '{ref_fa}' --R1 '{r1}' --R2 '{r2}'",
+        f"--outdir '{outdir}' --ref '{ref_fa}' {read_args}",
         env=env,
     )
     return outdir / "snps.vcf", elapsed
 
 
-def run_snippy4(ref_fa: Path, r1: Path, r2: Path, outdir: Path, cpus: int, env: dict[str, str]) -> tuple[Path, float]:
+def run_snippy4(ref_fa: Path, r1: Path, r2: Path | None, outdir: Path, cpus: int, env: dict[str, str]) -> tuple[Path, float]:
     if outdir.exists():
         shutil.rmtree(outdir)
+    read_args = f"--R1 '{r1}' --R2 '{r2}'" if r2 is not None else f"--se '{r1}'"
     elapsed = run(
         f"snippy --cpus {cpus} --ram 8 --force --quiet "
-        f"--outdir '{outdir}' --ref '{ref_fa}' --R1 '{r1}' --R2 '{r2}'",
+        f"--outdir '{outdir}' --ref '{ref_fa}' {read_args}",
         env=env,
     )
     return outdir / "snps.vcf", elapsed
 
 
-def run_bcftools(ref_fa: Path, r1: Path, r2: Path, outdir: Path, cpus: int, env: dict[str, str]) -> tuple[Path, float]:
+def run_bcftools(ref_fa: Path, r1: Path, r2: Path | None, outdir: Path, cpus: int, env: dict[str, str]) -> tuple[Path, float]:
     if outdir.exists():
         shutil.rmtree(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
@@ -203,12 +291,21 @@ def run_bcftools(ref_fa: Path, r1: Path, r2: Path, outdir: Path, cpus: int, env:
     bam = outdir / "aln.bam"
     vcf = outdir / "calls.vcf"
     sam_t = max(1, cpus - 1)
+    if r2 is not None:
+        align_pipe = (
+            f"bwa mem -t {cpus} '{ref_copy}' '{r1}' '{r2}' 2>/dev/null "
+            f"| samtools fixmate -m -u - - "
+            f"| samtools sort -u --threads {sam_t} - "
+            f"| samtools markdup --threads {sam_t} -r --write-index - '{bam}##idx##{bam}.bai' 2>/dev/null"
+        )
+    else:
+        align_pipe = (
+            f"bwa mem -t {cpus} '{ref_copy}' '{r1}' 2>/dev/null "
+            f"| samtools sort --threads {sam_t} --write-index -o '{bam}##idx##{bam}.bai' - 2>/dev/null"
+        )
     cmd = (
         f"samtools faidx '{ref_copy}' && bwa index '{ref_copy}' 2>/dev/null && "
-        f"bwa mem -t {cpus} '{ref_copy}' '{r1}' '{r2}' 2>/dev/null "
-        f"| samtools fixmate -m -u - - "
-        f"| samtools sort -u --threads {sam_t} - "
-        f"| samtools markdup --threads {sam_t} -r --write-index - '{bam}##idx##{bam}.bai' 2>/dev/null && "
+        f"{align_pipe} && "
         f"bcftools mpileup --threads {sam_t} -Ou -f '{ref_copy}' -a FORMAT/DP,FORMAT/AD '{bam}' 2>/dev/null "
         f"| bcftools call --threads {sam_t} --ploidy 1 -mv -Ou 2>/dev/null "
         f"| bcftools norm -f '{ref_copy}' -Ou 2>/dev/null "
@@ -218,7 +315,7 @@ def run_bcftools(ref_fa: Path, r1: Path, r2: Path, outdir: Path, cpus: int, env:
     return vcf, elapsed
 
 
-def run_nasp(ref_fa: Path, r1: Path, r2: Path, outdir: Path, cpus: int, nasp_bin: Path, env: dict[str, str]) -> tuple[Path, float]:
+def run_nasp(ref_fa: Path, r1: Path, r2: Path | None, outdir: Path, cpus: int, nasp_bin: Path, env: dict[str, str]) -> tuple[Path, float]:
     """Run NASP 1.2.0's exact BWA-mem + VarScan + nucmer-duplicates pipeline synchronously."""
     if outdir.exists():
         shutil.rmtree(outdir)
@@ -235,6 +332,7 @@ def run_nasp(ref_fa: Path, r1: Path, r2: Path, outdir: Path, cpus: int, nasp_bin
     sample_txt = vs_dir / "sample-bwamem.txt"
     sample_txt.write_text("sample\n")
     raw_vcf = vs_dir / "sample-bwamem-varscan.vcf"
+    bwa_reads = f"'{r1.resolve()}' '{r2.resolve()}'" if r2 is not None else f"'{r1.resolve()}'"
 
     # Execute NASP's exact commands synchronously (avoids NASP JobSubmitter=NONE zombie deadlock)
     cmd = (
@@ -242,7 +340,7 @@ def run_nasp(ref_fa: Path, r1: Path, r2: Path, outdir: Path, cpus: int, nasp_bin
         f"bwa index '{ref_nasp}' >/dev/null 2>&1 && "
         f"samtools faidx '{ref_nasp}' && "
         f"(cd '{ref_dir}' && find_duplicates --nucmerpath '{nasp_bin / 'nucmer'}' --reference '{ref_nasp}' >/dev/null 2>&1) && "
-        f"bwa mem -R '@RG\\tID:sample\\tSM:sample' -t {cpus} '{ref_nasp}' '{r1.resolve()}' '{r2.resolve()}' 2>/dev/null "
+        f"bwa mem -R '@RG\\tID:sample\\tSM:sample' -t {cpus} '{ref_nasp}' {bwa_reads} 2>/dev/null "
         f"| samtools view -S -b -h - 2>/dev/null "
         f"| samtools sort -o '{bam}' - 2>/dev/null && "
         f"samtools index '{bam}' && "
@@ -296,7 +394,7 @@ def run_nasp(ref_fa: Path, r1: Path, r2: Path, outdir: Path, cpus: int, nasp_bin
     return filt_vcf, elapsed
 
 
-def run_cfsan(ref_fa: Path, r1: Path, r2: Path, outdir: Path, cpus: int, env: dict[str, str]) -> tuple[Path, float]:
+def run_cfsan(ref_fa: Path, r1: Path, r2: Path | None, outdir: Path, cpus: int, env: dict[str, str]) -> tuple[Path, float]:
     """Run CFSAN SNP Pipeline 2.2.1's Bowtie2 + samtools mpileup + VarScan mpileup2snp workflow."""
     if outdir.exists():
         shutil.rmtree(outdir)
@@ -306,9 +404,10 @@ def run_cfsan(ref_fa: Path, r1: Path, r2: Path, outdir: Path, cpus: int, env: di
     bam = outdir / "reads.sorted.bam"
     pileup = outdir / "reads.pileup"
     vcf = outdir / "var.flt.vcf"
+    bt2_reads = f"-X 1000 -1 '{r1.resolve()}' -2 '{r2.resolve()}'" if r2 is not None else f"-U '{r1.resolve()}'"
     cmd = (
         f"samtools faidx '{ref_copy}' && bowtie2-build -q '{ref_copy}' '{ref_copy}' && "
-        f"bowtie2 -X 1000 --rg-id sample --rg SM:sample -p {cpus} -x '{ref_copy}' -1 '{r1.resolve()}' -2 '{r2.resolve()}' 2>/dev/null "
+        f"bowtie2 --rg-id sample --rg SM:sample -p {cpus} -x '{ref_copy}' {bt2_reads} 2>/dev/null "
         f"| samtools sort -@ {cpus} -o '{bam}' - 2>/dev/null && "
         f"samtools index '{bam}' && "
         f"samtools mpileup -q 0 -Q 13 -A -f '{ref_copy}' '{bam}' > '{pileup}' 2>/dev/null && "
@@ -318,7 +417,7 @@ def run_cfsan(ref_fa: Path, r1: Path, r2: Path, outdir: Path, cpus: int, env: di
     return vcf, elapsed
 
 
-def run_snvphyl(ref_fa: Path, r1: Path, r2: Path, outdir: Path, cpus: int, env: dict[str, str]) -> tuple[Path, float]:
+def run_snvphyl(ref_fa: Path, r1: Path, r2: Path | None, outdir: Path, cpus: int, env: dict[str, str]) -> tuple[Path, float]:
     """Run SNVPhyl's SMALT + FreeBayes & bcftools consensus + MUMmer repeat-masking workflow."""
     if outdir.exists():
         shutil.rmtree(outdir)
@@ -333,12 +432,17 @@ def run_snvphyl(ref_fa: Path, r1: Path, r2: Path, outdir: Path, cpus: int, env: 
     cov_mp_bcf = outdir / "cov_mp.bcf"
     isec_dir = outdir / "isec_dir"
     out_vcf = outdir / "snvphyl.vcf"
+    smalt_args = (
+        f"-l pe -i 1000 -j 20 -r 1 -f samsoft -y 0.5 '{outdir / 'ref_idx'}' '{r1.resolve()}' '{r2.resolve()}'"
+        if r2 is not None
+        else f"-r 1 -f samsoft -y 0.5 '{outdir / 'ref_idx'}' '{r1.resolve()}'"
+    )
 
     cmd = (
         f"samtools faidx '{ref_copy}' && "
         f"find-repeats.pl '{ref_copy}' -l 150 -p 90 > '{repeats_bed}' 2>/dev/null && "
         f"smalt index -k 13 -s 6 '{outdir / 'ref_idx'}' '{ref_copy}' >/dev/null 2>&1 && "
-        f"smalt map -n {cpus} -l pe -i 1000 -j 20 -r 1 -f samsoft -y 0.5 '{outdir / 'ref_idx'}' '{r1.resolve()}' '{r2.resolve()}' 2>/dev/null "
+        f"smalt map -n {cpus} {smalt_args} 2>/dev/null "
         f"| samtools sort -@ {cpus} -o '{bam}' - 2>/dev/null && "
         f"samtools index '{bam}' && "
         f"freebayes --pvar 0 --ploidy 1 --min-mapping-quality 30 --min-base-quality 30 "
@@ -447,20 +551,25 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--cpus", type=int, default=4)
     ap.add_argument("--depth", type=int, default=50, help="Nominal peak coverage at 50%% GC")
-    ap.add_argument("--seq-sys", type=str, default="HSXt", help="art_illumina sequencing system (default: HSXt; NS50 only supports <=75bp)")
-    ap.add_argument("--read-len", type=int, default=150, help="Read length in bp (default: 150)")
+    ap.add_argument(
+        "--datasets",
+        type=str,
+        default="NS50_150PE,MSv3_250PE,HS20_100PE,GA2_75PE,MinS_50SE",
+        help=f"Comma-separated datasets from: {','.join(DATASETS.keys())}",
+    )
     ap.add_argument("--no-gc-bias", action="store_true", help="Disable Nextera XT GC-bias read thinning")
     ap.add_argument("--gc-sigma", type=float, default=0.11, help="Gaussian sigma for Nextera XT GC dropout (default: 0.11)")
     ap.add_argument("--snp-rate", type=float, default=0.002)
     ap.add_argument("--indel-rate", type=float, default=0.0002)
     ap.add_argument("--work", type=Path, default=BENCH_DIR / "work")
     ap.add_argument("--out", type=Path, default=BENCH_DIR / "results")
-    ap.add_argument("--snippy5-bin", type=str, default="/home/antigravity/micromamba/envs/snippy-bench/bin:/home/antigravity/micromamba/envs/sv-bench/bin")
+    ap.add_argument("--snippy5-bin", type=str, default="/home/antigravity/micromamba/envs/snippy-bench/bin")
     ap.add_argument("--snippy4-bin", type=str, default="/home/antigravity/micromamba/envs/snippy4/bin")
     ap.add_argument("--nasp-bin", type=str, default="/home/antigravity/micromamba/envs/nasp/bin")
     ap.add_argument("--cfsan-bin", type=str, default="/home/antigravity/micromamba/envs/cfsan/bin")
     ap.add_argument("--snvphyl-bin", type=str, default="/home/antigravity/micromamba/envs/snvphyl/bin")
     ap.add_argument("--callers", type=str, default="snippy5,snippy4,nasp,cfsan,snvphyl,bcftools")
+    ap.add_argument("--force", action="store_true", help="Re-run callers even if cached outputs exist")
     args = ap.parse_args()
     gc_bias = not args.no_gc_bias
 
@@ -473,27 +582,31 @@ def main() -> None:
     env_nasp = env_with_prefix([args.nasp_bin])
     env_cfsan = env_with_prefix([args.cfsan_bin])
     env_snvphyl = env_with_prefix([args.snvphyl_bin])
-    # Ensure main process PATH has art_illumina, rtg, bcftools, samtools, tabix
     os.environ["PATH"] = env5["PATH"]
 
     # 1. Generate reproducible mini-genomes
     genomes_dir = work_dir / "genomes"
-    run(
-        [
-            "python3",
-            str(BENCH_DIR / "make_minigenomes.py"),
-            "--outdir",
-            str(genomes_dir),
-            "--seed",
-            str(args.seed),
-            "--snp-rate",
-            str(args.snp_rate),
-            "--indel-rate",
-            str(args.indel_rate),
-        ],
-        env=env5,
-    )
+    if args.force or not (genomes_dir / "gc50_complex" / "truth.vcf.gz").exists():
+        run(
+            [
+                "python3",
+                str(BENCH_DIR / "make_minigenomes.py"),
+                "--outdir",
+                str(genomes_dir),
+                "--seed",
+                str(args.seed),
+                "--snp-rate",
+                str(args.snp_rate),
+                "--indel-rate",
+                str(args.indel_rate),
+            ],
+            env=env5,
+        )
 
+    datasets = [d.strip() for d in args.datasets.split(",") if d.strip()]
+    for ds in datasets:
+        if ds not in DATASETS:
+            raise ValueError(f"Unknown dataset '{ds}'. Choose from: {', '.join(DATASETS)}")
     callers = [c.strip() for c in args.callers.split(",") if c.strip()]
     genomes = sorted(p.name for p in genomes_dir.iterdir() if p.is_dir())
     categories = [
@@ -504,113 +617,214 @@ def main() -> None:
     ]
 
     rows: list[dict[str, object]] = []
-    agg: dict[tuple[str, str], dict[str, float]] = defaultdict(lambda: {"tp": 0, "fp": 0, "fn": 0, "time": 0.0})
-    eff_depths: dict[str, float] = {}
+    agg: dict[tuple[str, str, str], dict[str, float]] = defaultdict(
+        lambda: {"tp": 0, "fp": 0, "fn": 0, "time": 0.0}
+    )
 
-    for gidx, gname in enumerate(genomes):
-        gdir = genomes_dir / gname
-        ref_fa = gdir / "ref.fa"
-        mut_fa = gdir / "mut.fa"
-        sdf_dir = prepare_sdf(ref_fa, gdir / "ref.sdf")
+    for didx, ds in enumerate(datasets):
+        dcfg = DATASETS[ds]
+        seq_sys = str(dcfg["seq_sys"])
+        read_len = int(dcfg["read_len"])
+        paired = bool(dcfg["paired"])
+        frag_mean = int(dcfg.get("frag_mean", 350))
+        frag_sd = int(dcfg.get("frag_sd", 50))
+        qprof1 = dcfg.get("qprof1")
+        qprof2 = dcfg.get("qprof2")
+        print(f"\n########## Dataset: {ds} ({dcfg['label']}) ##########", flush=True)
 
-        reads_dir = work_dir / "reads" / gname
-        reads_dir.mkdir(parents=True, exist_ok=True)
-        r1, r2, eff_depth = simulate_reads(
-            mut_fa,
-            reads_dir,
-            args.depth,
-            args.seed * 100 + gidx + 1,
-            seq_sys=args.seq_sys,
-            read_len=args.read_len,
-            gc_bias=gc_bias,
-            gc_sigma=args.gc_sigma,
-        )
-        eff_depths[gname] = eff_depth
+        for gidx, gname in enumerate(genomes):
+            gdir = genomes_dir / gname
+            ref_fa = gdir / "ref.fa"
+            mut_fa = gdir / "mut.fa"
+            sdf_dir = prepare_sdf(ref_fa, gdir / "ref.sdf")
 
-        for caller in callers:
-            cdir = work_dir / "runs" / gname / caller
-            print(f"=== Running {caller} on {gname} (seed={args.seed}, eff_depth={eff_depth:.1f}x) ===", flush=True)
-            if caller == "snippy5":
-                vcf, secs = run_snippy5(ref_fa, r1, r2, cdir, args.cpus, env5)
-            elif caller == "snippy4":
-                vcf, secs = run_snippy4(ref_fa, r1, r2, cdir, args.cpus, env4)
-            elif caller == "nasp":
-                vcf, secs = run_nasp(ref_fa, r1, r2, cdir, args.cpus, Path(args.nasp_bin), env_nasp)
-            elif caller == "cfsan":
-                vcf, secs = run_cfsan(ref_fa, r1, r2, cdir, args.cpus, env_cfsan)
-            elif caller == "snvphyl":
-                vcf, secs = run_snvphyl(ref_fa, r1, r2, cdir, args.cpus, env_snvphyl)
-            elif caller == "bcftools":
-                vcf, secs = run_bcftools(ref_fa, r1, r2, cdir, args.cpus, env5)
-            else:
-                raise ValueError(f"Unknown caller: {caller}")
+            reads_dir = work_dir / "reads" / gname
+            reads_dir.mkdir(parents=True, exist_ok=True)
+            r1, r2, eff_depth = simulate_reads(
+                mut_fa,
+                reads_dir,
+                args.depth,
+                args.seed * 1000 + didx * 100 + gidx + 1,
+                seq_sys=seq_sys,
+                read_len=read_len,
+                paired=paired,
+                frag_mean=frag_mean,
+                frag_sd=frag_sd,
+                qprof1=qprof1 if isinstance(qprof1, Path) else None,
+                qprof2=qprof2 if isinstance(qprof2, Path) else None,
+                gc_bias=gc_bias,
+                gc_sigma=args.gc_sigma,
+            )
 
-            norm_gz = normalize_and_index_vcf(vcf, ref_fa, cdir / "norm.vcf.gz")
+            for caller in callers:
+                cdir = work_dir / "runs" / ds / gname / caller
+                time_file = cdir / "elapsed_s.txt"
+                all_eval_done = (
+                    not args.force
+                    and (cdir / "norm.vcf.gz").exists()
+                    and all((cdir / f"vcfeval_{cat}" / "summary.txt").exists() for cat, _ in categories)
+                )
+                if all_eval_done:
+                    secs = float(time_file.read_text().strip()) if time_file.exists() else 0.0
+                    print(f"=== Reusing cached {caller} on {ds}/{gname} ===", flush=True)
+                    for cat, _ in categories:
+                        m = parse_vcfeval_summary(cdir / f"vcfeval_{cat}" / "summary.txt")
+                        rows.append({
+                            "seed": args.seed,
+                            "dataset": ds,
+                            "genome": gname,
+                            "eff_depth": f"{eff_depth:.1f}",
+                            "caller": caller,
+                            "category": cat,
+                            "tp": m["tp"],
+                            "fp": m["fp"],
+                            "fn": m["fn"],
+                            "precision": f"{m['precision']:.4f}",
+                            "recall": f"{m['recall']:.4f}",
+                            "f1": f"{m['f1']:.4f}",
+                            "time_s": f"{secs:.2f}",
+                        })
+                        agg[(ds, caller, cat)]["tp"] += m["tp"]
+                        agg[(ds, caller, cat)]["fp"] += m["fp"]
+                        agg[(ds, caller, cat)]["fn"] += m["fn"]
+                        if cat == "all":
+                            agg[(ds, caller, cat)]["time"] += secs
+                    continue
 
-            for cat, truth_name in categories:
-                truth_gz = gdir / truth_name
-                cat_call_gz = filter_call_vcf_by_category(norm_gz, cat, cdir / f"call_{cat}.vcf.gz")
-                m = evaluate_vcfeval(truth_gz, cat_call_gz, sdf_dir, cdir / f"vcfeval_{cat}")
-                rows.append({
-                    "seed": args.seed,
-                    "genome": gname,
-                    "eff_depth": f"{eff_depth:.1f}",
-                    "caller": caller,
-                    "category": cat,
-                    "tp": m["tp"],
-                    "fp": m["fp"],
-                    "fn": m["fn"],
-                    "precision": f"{m['precision']:.4f}",
-                    "recall": f"{m['recall']:.4f}",
-                    "f1": f"{m['f1']:.4f}",
-                    "time_s": f"{secs:.2f}",
-                })
-                agg[(caller, cat)]["tp"] += m["tp"]
-                agg[(caller, cat)]["fp"] += m["fp"]
-                agg[(caller, cat)]["fn"] += m["fn"]
-                if cat == "all":
-                    agg[(caller, cat)]["time"] += secs
+                print(
+                    f"=== Running {caller} on {ds}/{gname} (seed={args.seed}, eff_depth={eff_depth:.1f}x) ===",
+                    flush=True,
+                )
+                if caller == "snippy5":
+                    vcf, secs = run_snippy5(ref_fa, r1, r2, cdir, args.cpus, env5)
+                elif caller == "snippy4":
+                    vcf, secs = run_snippy4(ref_fa, r1, r2, cdir, args.cpus, env4)
+                elif caller == "nasp":
+                    vcf, secs = run_nasp(ref_fa, r1, r2, cdir, args.cpus, Path(args.nasp_bin), env_nasp)
+                elif caller == "cfsan":
+                    vcf, secs = run_cfsan(ref_fa, r1, r2, cdir, args.cpus, env_cfsan)
+                elif caller == "snvphyl":
+                    vcf, secs = run_snvphyl(ref_fa, r1, r2, cdir, args.cpus, env_snvphyl)
+                elif caller == "bcftools":
+                    vcf, secs = run_bcftools(ref_fa, r1, r2, cdir, args.cpus, env5)
+                else:
+                    raise ValueError(f"Unknown caller: {caller}")
+
+                time_file.write_text(f"{secs:.4f}\n")
+                norm_gz = normalize_and_index_vcf(vcf, ref_fa, cdir / "norm.vcf.gz")
+
+                for cat, truth_name in categories:
+                    truth_gz = gdir / truth_name
+                    cat_call_gz = filter_call_vcf_by_category(norm_gz, cat, cdir / f"call_{cat}.vcf.gz")
+                    m = evaluate_vcfeval(truth_gz, cat_call_gz, sdf_dir, cdir / f"vcfeval_{cat}")
+                    rows.append({
+                        "seed": args.seed,
+                        "dataset": ds,
+                        "genome": gname,
+                        "eff_depth": f"{eff_depth:.1f}",
+                        "caller": caller,
+                        "category": cat,
+                        "tp": m["tp"],
+                        "fp": m["fp"],
+                        "fn": m["fn"],
+                        "precision": f"{m['precision']:.4f}",
+                        "recall": f"{m['recall']:.4f}",
+                        "f1": f"{m['f1']:.4f}",
+                        "time_s": f"{secs:.2f}",
+                    })
+                    agg[(ds, caller, cat)]["tp"] += m["tp"]
+                    agg[(ds, caller, cat)]["fp"] += m["fp"]
+                    agg[(ds, caller, cat)]["fn"] += m["fn"]
+                    if cat == "all":
+                        agg[(ds, caller, cat)]["time"] += secs
 
     tsv_path = args.out / f"benchmark_seed{args.seed}.tsv"
-    fieldnames = ["seed", "genome", "eff_depth", "caller", "category", "tp", "fp", "fn", "precision", "recall", "f1", "time_s"]
+    fieldnames = [
+        "seed", "dataset", "genome", "eff_depth", "caller", "category",
+        "tp", "fp", "fn", "precision", "recall", "f1", "time_s",
+    ]
     with tsv_path.open("w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=fieldnames, delimiter="\t")
         w.writeheader()
         w.writerows(rows)
 
+    def fmt_best(val_str: str, is_best: bool) -> str:
+        return f"<u>**{val_str}**</u>" if is_best else val_str
+
     bias_desc = f"Nextera XT GC bias (sigma={args.gc_sigma})" if gc_bias else "uniform coverage"
-    # Print & save Markdown summary table (aggregated across all 4 mini-genomes)
     md_lines = [
-        f"# Snippy Benchmark Summary (seed={args.seed}, {args.depth}x peak 2x{args.read_len}bp {args.seq_sys}, {bias_desc})",
+        f"# Snippy Benchmark Summary (seed={args.seed}, {args.depth}x peak, {len(genomes)} mini-genomes, {bias_desc})",
         "",
-        "## Aggregate Results Across All 4 Mini-Genomes",
-        "",
-        "| Caller | Category | TP | FP | FN | Precision | Recall | F1 | Total Time (s) |",
-        "|---|---|---:|---:|---:|---:|---:|---:|---:|",
     ]
-    for cat, _ in categories:
+    for ds in datasets:
+        dcfg = DATASETS[ds]
+        # Compute per-caller metrics for this dataset and sort by All F1 desc, FP asc
+        ds_stats: dict[str, dict[str, float]] = {}
         for caller in callers:
-            d = agg[(caller, cat)]
-            prec, rec, f1 = compute_metrics(int(d["tp"]), int(d["fp"]), int(d["fn"]))
-            t_str = f"{agg[(caller, 'all')]['time']:.1f}" if cat == "all" else "-"
+            s: dict[str, float] = {}
+            for cat, _ in categories:
+                d = agg[(ds, caller, cat)]
+                p, r, f1 = compute_metrics(int(d["tp"]), int(d["fp"]), int(d["fn"]))
+                s[f"{cat}_tp"] = d["tp"]
+                s[f"{cat}_fp"] = d["fp"]
+                s[f"{cat}_fn"] = d["fn"]
+                s[f"{cat}_f1"] = f1
+            ds_stats[caller] = s
+
+        ranked = sorted(callers, key=lambda c: (-ds_stats[c]["all_f1"], ds_stats[c]["all_fp"], c))
+        best_all_f1 = max(ds_stats[c]["all_f1"] for c in ranked)
+        best_all_fp = min(ds_stats[c]["all_fp"] for c in ranked)
+        best_snp_f1 = max(ds_stats[c]["snp_f1"] for c in ranked)
+        best_si_f1 = max(ds_stats[c]["small_indel_f1"] for c in ranked)
+        best_li_f1 = max(ds_stats[c]["large_indel_f1"] for c in ranked)
+
+        md_lines.extend([
+            f"## Dataset: `{ds}` — {dcfg['label']}",
+            "",
+            f"### Aggregate Across All {len(genomes)} Mini-Genomes (sorted by All F1)",
+            "",
+            "| Caller | All F1 | All TP | All FP | All FN | SNP F1 | Small Indel F1 | Large Indel F1 |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|",
+        ])
+        for c in ranked:
+            s = ds_stats[c]
+            all_f1_s = fmt_best(f"{s['all_f1']:.4f}", abs(s["all_f1"] - best_all_f1) < 1e-9)
+            all_fp_s = fmt_best(str(int(s["all_fp"])), s["all_fp"] == best_all_fp)
+            snp_f1_s = fmt_best(f"{s['snp_f1']:.4f}", abs(s["snp_f1"] - best_snp_f1) < 1e-9)
+            si_f1_s = fmt_best(f"{s['small_indel_f1']:.4f}", abs(s["small_indel_f1"] - best_si_f1) < 1e-9)
+            li_f1_s = fmt_best(
+                f"{s['large_indel_f1']:.4f}",
+                abs(s["large_indel_f1"] - best_li_f1) < 1e-9 and best_li_f1 > 0,
+            )
             md_lines.append(
-                f"| `{caller}` | {cat} | {int(d['tp'])} | {int(d['fp'])} | {int(d['fn'])} "
-                f"| {prec:.4f} | {rec:.4f} | **{f1:.4f}** | {t_str} |"
+                f"| `{c}` | {all_f1_s} | {int(s['all_tp'])} | {all_fp_s} | {int(s['all_fn'])} "
+                f"| {snp_f1_s} | {si_f1_s} | {li_f1_s} |"
             )
 
-    md_lines.extend([
-        "",
-        "## Per-Genome All-Variant Results",
-        "",
-        "| Genome | Eff. Depth | Caller | TP | FP | FN | Precision | Recall | F1 | Time (s) |",
-        "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|",
-    ])
-    for r in rows:
-        if r["category"] == "all":
-            md_lines.append(
-                f"| `{r['genome']}` | {r['eff_depth']}x | `{r['caller']}` | {r['tp']} | {r['fp']} | {r['fn']} "
-                f"| {r['precision']} | {r['recall']} | **{r['f1']}** | {r['time_s']} |"
-            )
+        # Per-genome table: callers as rows (sorted by All F1 top-to-bottom), genomes as columns (best in each column underlined+bold)
+        g_f1: dict[tuple[str, str], float] = {}
+        g_depth: dict[str, str] = {}
+        for gname in genomes:
+            for r in rows:
+                if r["dataset"] == ds and r["genome"] == gname and r["category"] == "all":
+                    g_f1[(str(r["caller"]), gname)] = float(r["f1"])
+                    g_depth[gname] = str(r["eff_depth"])
+        best_per_g = {g: max(g_f1.get((c, g), 0.0) for c in ranked) for g in genomes}
+
+        md_lines.extend([
+            "",
+            "### Per-Genome All-Variant F1 (sorted by All F1)",
+            "",
+            "| Caller | " + " | ".join(f"`{g}` ({g_depth.get(g, '?')}x)" for g in genomes) + " |",
+            "|---|" + "|".join("---:" for _ in genomes) + "|",
+        ])
+        for c in ranked:
+            cells = [
+                fmt_best(f"{g_f1.get((c, g), 0.0):.4f}", abs(g_f1.get((c, g), 0.0) - best_per_g[g]) < 1e-9)
+                for g in genomes
+            ]
+            md_lines.append(f"| `{c}` | " + " | ".join(cells) + " |")
+        md_lines.append("")
 
     md_text = "\n".join(md_lines) + "\n"
     md_path = args.out / f"summary_seed{args.seed}.md"

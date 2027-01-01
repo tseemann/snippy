@@ -40,8 +40,8 @@ def rand_dna(length: int, gc: float, rng: random.Random) -> str:
     return "".join(rng.choices(BASES, weights=weights, k=length))
 
 
-def build_minigenome_specs(seed: int) -> list[tuple[str, list[tuple[str, str]]]]:
-    """Build 4 diverse mini-genomes deterministically from seed."""
+def build_minigenome_specs(seed: int) -> tuple[list[tuple[str, list[tuple[str, str]]]], list[tuple[int, str, int]]]:
+    """Build 5 diverse mini-genomes deterministically from seed."""
     rng = random.Random(seed)
     specs: list[tuple[str, list[tuple[str, str]]]] = []
 
@@ -89,7 +89,24 @@ def build_minigenome_specs(seed: int) -> list[tuple[str, list[tuple[str, str]]]]
         chr_rep[pos : pos + 10] = [base] * 10
     specs.append(("gc50_repeats", [("chr1", "".join(chr_rep))]))
 
-    return specs
+    # 5. Complex-variant & STR-rich 50% GC genome (20 planted 3-6 bp tandem repeat loci)
+    chr_cpx = list(rand_dna(200_000, 0.50, rng))
+    str_loci: list[tuple[int, str, int]] = []
+    for i in range(20):
+        pos = 6_000 + i * 9_200
+        motif_len = rng.choice((3, 4, 5, 6))
+        # Build non-homopolymer repeat motif
+        while True:
+            motif = rand_dna(motif_len, 0.50, rng)
+            if len(set(motif)) >= 2:
+                break
+        copies = rng.randint(4, 6)
+        tract = list(motif * copies)
+        chr_cpx[pos : pos + len(tract)] = tract
+        str_loci.append((pos, motif, copies))
+    specs.append(("gc50_complex", [("chr1", "".join(chr_cpx))]))
+
+    return specs, str_loci
 
 
 def mutate_contig(
@@ -99,11 +116,66 @@ def mutate_contig(
     indel_rate: float,
     min_spacing: int,
     rng: random.Random,
+    str_loci: list[tuple[int, str, int]] | None = None,
+    add_complex: bool = False,
 ) -> tuple[str, list[tuple[str, int, str, str, str]]]:
-    """Introduce non-overlapping SNPs and multi-size indels on one contig."""
+    """Introduce non-overlapping SNPs, multi-size indels, and optional STRs/complex variants on one contig."""
     n = len(seq)
     occupied = bytearray(n)
     events: list[tuple[int, int, str, str]] = []  # (0-based pos, ref_len, alt, category)
+
+    # 0. Planted STR expansions/contractions + MNPs + complex delins (gc50_complex)
+    if str_loci:
+        for i, (spos, motif, copies) in enumerate(str_loci):
+            tract_len = len(motif) * copies
+            pad_s = max(0, spos - min_spacing)
+            pad_e = min(n, spos + tract_len + min_spacing)
+            if any(occupied[pad_s:pad_e]):
+                continue
+            for p in range(pad_s, pad_e):
+                occupied[p] = 1
+            if i < 14:
+                # Expansion: +1 to +3 repeat units (anchor at spos-1)
+                delta = rng.randint(1, 3)
+                ins_seq = motif * delta
+                anc = seq[spos - 1]
+                events.append((spos - 1, 1, anc + ins_seq, "small_indel"))
+            else:
+                # Contraction: -1 to -2 repeat units (anchor at spos-1)
+                delta = rng.randint(1, 2)
+                del_len = len(motif) * delta
+                anc = seq[spos - 1]
+                events.append((spos - 1, 1 + del_len, anc, "small_indel"))
+
+    if add_complex:
+        # 10 MNPs (2-4 bp) + 10 unequal-length complex substitutions (delins)
+        for kind in ("mnp", "delins"):
+            placed = 0
+            attempts = 0
+            while placed < 10 and attempts < 500:
+                attempts += 1
+                ref_len = rng.randint(2, 4) if kind == "mnp" else rng.randint(3, 6)
+                pos = rng.randint(500, n - 500 - ref_len)
+                pad_s = max(0, pos - min_spacing)
+                pad_e = min(n, pos + ref_len + min_spacing)
+                if any(occupied[pad_s:pad_e]):
+                    continue
+                ref_slice = seq[pos : pos + ref_len]
+                if any(b not in BASES for b in ref_slice):
+                    continue
+                for p in range(pad_s, pad_e):
+                    occupied[p] = 1
+                if kind == "mnp":
+                    alt = "".join(rng.choice(ALT_BASES[b]) for b in ref_slice)
+                else:
+                    alt_len = rng.choice([l for l in range(2, 8) if l != ref_len])
+                    # Ensure first and last bases differ from ref so bcftools norm keeps it complex
+                    first_b = rng.choice(ALT_BASES[ref_slice[0]])
+                    last_b = rng.choice(ALT_BASES[ref_slice[-1]])
+                    mid = "".join(rng.choice(BASES) for _ in range(max(0, alt_len - 2)))
+                    alt = first_b + mid + last_b
+                events.append((pos, ref_len, alt, "complex"))
+                placed += 1
 
     # 1. Multi-size indels (half DEL, half INS across the 4 size buckets)
     n_indels = max(4, int(round(n * indel_rate)))
@@ -211,7 +283,7 @@ def main() -> None:
     args = ap.parse_args()
 
     args.outdir.mkdir(parents=True, exist_ok=True)
-    specs = build_minigenome_specs(args.seed)
+    specs, str_loci = build_minigenome_specs(args.seed)
 
     for idx, (gname, contigs) in enumerate(specs):
         gdir = args.outdir / gname
@@ -226,8 +298,16 @@ def main() -> None:
         mut_contigs: list[tuple[str, str]] = []
         all_recs: list[tuple[str, int, str, str, str]] = []
         for chrom, seq in contigs:
+            is_cpx = (gname == "gc50_complex" and chrom == "chr1")
             mseq, recs = mutate_contig(
-                chrom, seq, args.snp_rate, args.indel_rate, args.min_spacing, rng
+                chrom,
+                seq,
+                args.snp_rate,
+                args.indel_rate,
+                args.min_spacing,
+                rng,
+                str_loci=str_loci if is_cpx else None,
+                add_complex=is_cpx,
             )
             mut_contigs.append((chrom, mseq))
             all_recs.extend(recs)
@@ -253,8 +333,11 @@ def main() -> None:
             [r for r in all_recs if r[4] == "large_indel"],
         )
 
-        counts = {c: sum(1 for r in all_recs if r[4] == c) for c in ("snp", "small_indel", "large_indel")}
-        print(f"[{gname}] total={len(all_recs)} snp={counts['snp']} small_indel={counts['small_indel']} large_indel={counts['large_indel']}")
+        counts = {c: sum(1 for r in all_recs if r[4] == c) for c in ("snp", "small_indel", "large_indel", "complex")}
+        print(
+            f"[{gname}] total={len(all_recs)} snp={counts['snp']} small_indel={counts['small_indel']} "
+            f"large_indel={counts['large_indel']} complex={counts['complex']}"
+        )
 
 
 if __name__ == "__main__":
