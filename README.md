@@ -105,7 +105,7 @@ Extension | Description
 
 Extension | Description
 ----------|--------------
-`.sv.vcf` | Large indels and structural variants called by `dysgu` (disable with `--nosv`)
+`.sv.vcf` | Large indels and structural variants called by `delly` (disable with `--nosv`)
 
 ### Up to v4 + v5 with `--all-files`
 
@@ -172,7 +172,7 @@ Type | Name | Example
 
 ### Structural variants (`snps.sv.vcf`)
 
-Unless `--nosv` (or `--asm`) is set, Snippy also runs `dysgu` to detect large
+Unless `--nosv` (or `--asm`) is set, Snippy also runs `delly` to detect large
 indels (≥30 bp) and structural variants, writing all `PASS` calls (annotated
 with `snpEff` if the reference has features) to `snps.sv.vcf`. Non-overlapping
 sequence-resolved `DEL` and `INS` calls are automatically merged into
@@ -191,7 +191,7 @@ sequence-resolved `DEL` and `INS` calls are automatically merged into
 
 Short variant calling is performed by
 [Freebayes](https://github.com/ekg/freebayes), and large indels / structural
-variants are called by [dysgu](https://github.com/kcleal/dysgu) (disable with
+variants are called by [Delly](https://github.com/dellytools/delly) (disable with
 `--nosv`). When using `--asm`, variants are called directly via whole-genome
 alignment with `minimap2 -cx asm5` and `paftools.js`.
 The key parameters under user control are:
@@ -248,7 +248,7 @@ Option | Default | Description
 `--mincov` | `0` (`AUTO`) | Minimum site depth for calling variants (`0` = AUTO: 20% of chromosomal median depth, clamped to 5–25; 10 for `--ctgs`).
 `--minfrac` | `0.9` | Minimum base-quality-weighted allele fraction `QA/(QA+QR)` for both SNPs and indels (`0` = OFF).
 `--minqual` | `30` | Minimum VCF variant call quality (`QUAL` column).
-`--nosv` | OFF | Disables large-indel and structural variant calling with `dysgu` (skips `snps.sv.vcf` and large-indel merging).
+`--nosv` | OFF | Disables large-indel and structural variant calling with `delly` (skips `snps.sv.vcf` and large-indel merging).
 
 
 # Core SNP phylogeny

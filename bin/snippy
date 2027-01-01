@@ -71,7 +71,7 @@ $ENV{PATH} = "$BINDIR:".$ENV{'PATH'};
 
 my @req_exe = qw(bwa minimap2 paftools.js bcftools samtools java snpEff samclip seqtk
                  parallel freebayes freebayes-parallel fasta_generate_regions.py
-                 dysgu vcfstreamsort vcfuniq vcffirstheader gzip
+                 delly vcfstreamsort vcfuniq vcffirstheader gzip
                  snippy-vcf_to_tab snippy-vcf_report snippy-fasta_to_bed);
 for my $exe (@req_exe) {
   my($which) = qx(which $exe 2> /dev/null);
@@ -99,6 +99,7 @@ parse_version( 'bcftools --version',   '1.10', qr/bcftools\s(\d+\.\d+)/ms );
 parse_version( 'freebayes --version',  '1.1', qr/\sv(\d+\.\d+\.\d+)/ms   );
 parse_version( 'snpEff -version',      '4.3', qr/(\d+\.\d+)/ms           );
 parse_version( 'bwa',               '0.7.12', qr/Version:\s+(\d+\.\d+\.\d+)/ms );
+parse_version( 'delly --version',      '2.0', qr/Delly version:\s+v?(\d+\.\d+)/ms );
 
 # quit now if --check was provided
 if ($check) {
@@ -546,27 +547,27 @@ else {
   if ($run_sv && $bam) {
     my $has_pe = qx(samtools view -f 1 $prefix.bam 2>/dev/null | head -n 1);
     if (!$has_pe) {
-      msg("Skipping dysgu SV calling: input BAM has no paired-end reads");
+      msg("Skipping delly SV calling: input BAM has no paired-end reads");
       $run_sv = 0;
     }
   }
   if ($run_sv) {
-    my $dysgu_wd = "$tmpdir/$EXE.$$.dysgu";
-    my $dysgu_cpus = min(4, $cpus);
-    my $dysgu_mode = $long ? '--mode nanopore-r10' : '--mode pe';
+    my $delly_cmd = $long
+      ? "delly lr -y ont --sex none -g $refdir/ref.fa -o $prefix.sv.raw.bcf $prefix.bam"
+      : "delly sr -h $cpus --sex none -g $refdir/ref.fa -o $prefix.sv.raw.bcf $prefix.bam";
     push @call_cmd,
-      "rm -rf \Q$dysgu_wd\E",
-      "dysgu run -p $dysgu_cpus $dysgu_mode --diploid False $refdir/ref.fa \Q$dysgu_wd\E $prefix.bam -o $prefix.sv.raw.vcf",
-      "rm -rf \Q$dysgu_wd\E",
+      $delly_cmd,
+      "bcftools view -O v -o $prefix.sv.raw.vcf $prefix.sv.raw.bcf",
+      "rm -f $prefix.sv.raw.bcf $prefix.sv.raw.bcf.csi",
       ;
   }
   elsif ($sv && ($se || $ctgs)) {
-    msg("Skipping dysgu SV calling: requires paired-end or --long reads");
+    msg("Skipping delly SV calling: requires paired-end or --long reads");
   }
 
   run_cmd($_) for @call_cmd;
 
-  # Filter PASS dysgu SVs (fixing empty-VCF header) and merge sequence-resolved DEL/INS into $prefix.filt.vcf
+  # Filter PASS delly SVs and merge sequence-resolved DEL/INS into $prefix.filt.vcf
   if ($sv && -r "$prefix.sv.raw.vcf") {
     my %fb_pos;
     open my $fb_fh, '<', "$prefix.filt.vcf" or err("Could not read $prefix.filt.vcf: $!");
@@ -585,8 +586,6 @@ else {
     open my $sv_out, '>', $sv_pass_fn or err("Could not write $sv_pass_fn: $!");
     while (<$sv_fh>) {
       if (m/^#/) {
-        # dysgu omits the sample name after FORMAT when 0 events are found
-        s/^(#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT)\r?\n$/$1\t$rgid\n/;
         print $sv_out $_;
         next;
       }
@@ -601,21 +600,27 @@ else {
       next unless $svtype eq 'DEL' || $svtype eq 'INS';
       # Only merge fully sequence-resolved alleles (symbolic or N-containing calls stay in $prefix.sv.vcf)
       next unless $ref =~ m/^[ACGTacgt]+$/ && $alt =~ m/^[ACGTacgt]+$/;
-      # Skip if within 20 bp of an existing FreeBayes call on the same contig
+      # Skip if within 20 bp of an existing FreeBayes indel on the same contig
       my $near = 0;
       for my $p (@{ $fb_pos{$chr} || [] }) {
         if (abs($p - $pos) <= 20) { $near = 1; last; }
       }
       next if $near;
-      my @fk = split m/:/, $fmt;
-      my @fv = split m/:/, $sam;
       my %fkv;
-      @fkv{@fk} = @fv;
+      if (defined $fmt && defined $sam) {
+        my @fk = split m/:/, $fmt;
+        my @fv = split m/:/, $sam;
+        @fkv{@fk} = @fv;
+      }
       my $gt = $fkv{GT} // '1/1';
       next if $gt eq '0/0' || $gt eq './.';
-      my $ao = int($fkv{SU} // $ikv{SU} // 0);
-      my $dp = max($ao, int(($fkv{COV} // 0) + 0.5));
-      my $ro = max(0, $dp - $ao);
+      my $rv = (defined $fkv{RV} && $fkv{RV} =~ m/^\d+$/) ? $fkv{RV} : 0;
+      my $rr = (defined $fkv{RR} && $fkv{RR} =~ m/^\d+$/) ? $fkv{RR} : 0;
+      my $dv = (defined $fkv{DV} && $fkv{DV} =~ m/^\d+$/) ? $fkv{DV} : 0;
+      my $dr = (defined $fkv{DR} && $fkv{DR} =~ m/^\d+$/) ? $fkv{DR} : 0;
+      my $ao = $rv + $dv;
+      my $ro = $rr + $dr;
+      my $dp = $ao + $ro;
       my $type = lc($svtype);
       push @add_sv, join("\t", $chr, $pos, '.', uc($ref), uc($alt), $qual, '.',
                          "TYPE=$type;DP=$dp;RO=$ro;AO=$ao;AB=0",
@@ -634,7 +639,7 @@ else {
     }
 
     if (@add_sv) {
-      msg("Merging", scalar(@add_sv), "sequence-resolved large indels from dysgu into $prefix.filt.vcf");
+      msg("Merging", scalar(@add_sv), "sequence-resolved large indels from delly into $prefix.filt.vcf");
       open my $afh, '>>', "$prefix.filt.vcf" or err("Could not append to $prefix.filt.vcf: $!");
       print $afh @add_sv;
       close $afh;
@@ -1019,7 +1024,7 @@ sub setOptions {
     {OPT=>"report!",  VAR=>\$report, DEFAULT=>0,  DESC=>"Produce report with visual alignment per variant"},
     {OPT=>"cleanup!",  VAR=>\$cleanup, DEFAULT=>0,  DESC=>"Remove most files not needed for snippy-core (inc. BAMs!)"},
     {OPT=>"all-files!", VAR=>\$all_files, DEFAULT=>0, DESC=>"Keep extra output files (.txt .csv .html .gff .bed .consensus*.fa .subs.vcf .filt.vcf .vcf.gz* .aligned.fa.bed)"},
-    {OPT=>"sv!",        VAR=>\$sv,        DEFAULT=>1, DESC=>"Call large indels/SVs with dysgu (use --nosv to disable)"},
+    {OPT=>"sv!",        VAR=>\$sv,        DEFAULT=>1, DESC=>"Call large indels/SVs with delly (use --nosv to disable)"},
     {OPT=>"rgid=s", VAR=>\$rgid, DEFAULT=>'',  DESC=>"Use this \@RG ID: in the BAM header"},
     {OPT=>"unmapped!",  VAR=>\$unmapped, DEFAULT=>0,  DESC=>"Keep unmapped reads in BAM and write FASTQ"},
     'PARAMETERS',

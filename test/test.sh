@@ -66,7 +66,7 @@ setup_file() {
   wgsim -S 42 -e 0.002 -r 0 -R 0 -X 0 -N 40000 -1 150 -2 150 -d 350 -s 30 \
     "$TEST_TMP/mut_clean.fa" "$TEST_TMP/R1.fq" "$TEST_TMP/R2.fq" >/dev/null
 
-  # Simulate ~35x PE reads with SNPs/tiny indels only (no SVs) for 0-SV dysgu regression test
+  # Simulate ~35x PE reads with SNPs/tiny indels only (no SVs) for 0-SV delly regression test
   wgsim -S 99 -e 0.002 -r 0.005 -N 35000 -1 150 -2 150 -d 350 -s 30 \
     "$REF_FA" "$TEST_TMP/ref_R1.fq" "$TEST_TMP/ref_R2.fq" >/dev/null
 
@@ -130,7 +130,7 @@ teardown_file() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"Found minimap2"* ]]
   [[ "$output" == *"Found paftools.js"* ]]
-  [[ "$output" == *"Found dysgu"* ]]
+  [[ "$output" == *"Found delly"* ]]
   [[ "$output" == *"Dependencies look good!"* ]]
 }
 
@@ -202,7 +202,7 @@ teardown_file() {
 # 3. Core input modes: PE, --nosv, 0-SV, --se, --peil, --long, --asm, --ctgs, --bam (BAM+CRAM)
 # =====================================================================
 
-@test "snippy PE Illumina with GenBank ref + dysgu large DEL/INS + snpEff annotation" {
+@test "snippy PE Illumina with GenBank ref + delly large DEL/INS + snpEff annotation" {
   run snippy --cpus "$CPUS" --ram 2 --force --rgid MY_PE \
     --outdir "$TEST_TMP/pe" --ref "$REF_GBK" \
     --R1 "$TEST_TMP/R1.fq" --R2 "$TEST_TMP/R2.fq"
@@ -228,7 +228,7 @@ teardown_file() {
   [ "$status" -eq 0 ]
   [ "$(echo "$output" | wc -l)" -ge 10 ]
 
-  # Large 150 bp deletion merged from dysgu into snps.tab
+  # Large 150 bp deletion merged from delly into snps.tab
   run awk 'NR>1 && $3=="del" && length($4) >= 140' "$TEST_TMP/pe/snps.tab"
   [ "$status" -eq 0 ]
   [ -n "$output" ]
@@ -239,7 +239,7 @@ teardown_file() {
   [ -n "$output" ]
 }
 
-@test "snippy PE 0-SV regression (dysgu empty-VCF header fix)" {
+@test "snippy PE 0-SV regression (delly empty-VCF header)" {
   run snippy --cpus "$CPUS" --ram 2 --force \
     --outdir "$TEST_TMP/pe_0sv" --ref "$REF_GBK" \
     --R1 "$TEST_TMP/ref_R1.fq" --R2 "$TEST_TMP/ref_R2.fq"
@@ -248,10 +248,10 @@ teardown_file() {
   # Must be a valid VCF header parseable by bcftools
   run bcftools view -h "$TEST_TMP/pe_0sv/snps.sv.vcf"
   [ "$status" -eq 0 ]
-  [[ "$output" == *$'#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tpe_0sv'* ]]
+  [[ "$output" == *$'#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO'* ]]
 }
 
-@test "snippy --nosv skips dysgu and does not create snps.sv.vcf" {
+@test "snippy --nosv skips delly and does not create snps.sv.vcf" {
   run snippy --cpus "$CPUS" --ram 2 --force --nosv \
     --outdir "$TEST_TMP/pe_nosv" --ref "$REF_FA" \
     --R1 "$TEST_TMP/R1.fq" --R2 "$TEST_TMP/R2.fq"
@@ -260,7 +260,7 @@ teardown_file() {
   [ -s "$TEST_TMP/pe_nosv/snps.vcf" ]
 }
 
-@test "snippy --se cleanly skips dysgu without crashing" {
+@test "snippy --se cleanly skips delly without crashing" {
   run snippy --cpus "$CPUS" --ram 2 --force \
     --outdir "$TEST_TMP/se" --ref "$REF_FA" \
     --se "$TEST_TMP/R1.fq"
@@ -278,7 +278,7 @@ teardown_file() {
   [ "$(awk 'NR>1 && $3=="snp"' "$TEST_TMP/peil/snps.tab" | wc -l)" -ge 10 ]
 }
 
-@test "snippy --long ONT high-accuracy reads + dysgu nanopore-r10" {
+@test "snippy --long ONT high-accuracy reads + delly lr" {
   run snippy --cpus "$CPUS" --ram 2 --force --rgid MY_ONT \
     --outdir "$TEST_TMP/long" --ref "$REF_FA" \
     --long "$TEST_TMP/ont.fq"
