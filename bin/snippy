@@ -47,7 +47,7 @@ my @CMDLINE = ($0, @ARGV);
 
 my(@Options, $quiet, $check, $force, $outdir, $prefix,
              $reference, $cpus, $tmpdir, $ram,
-             $bam, $pe1, $pe2, $se, $peil, $ctgs, $unmapped, $subsample,
+             $bam, $pe1, $pe2, $se, $peil, $ctgs, $long, $unmapped, $subsample,
              $report, $mapqual, $basequal, $maxsoft, $minqual,
              $mincov, $minfrac, $rgid, $bwaopt, $fbopt, $targets,
              $cleanup, $all_files, $sv);
@@ -73,6 +73,7 @@ my @req_exe = qw(bwa bcftools samtools java snpEff samclip seqtk
                  parallel freebayes freebayes-parallel fasta_generate_regions.py 
                  vcfstreamsort vcfuniq vcffirstheader gzip
                  snippy-vcf_to_tab snippy-vcf_report snippy-fasta_to_bed);
+push @req_exe, 'minimap2' if $long;
 push @req_exe, 'dysgu' if $sv;
 for my $exe (@req_exe) {
   my($which) = qx(which $exe 2> /dev/null);
@@ -132,11 +133,12 @@ $n_inputs++ if $pe1 || $pe2;
 $n_inputs++ if $se;
 $n_inputs++ if $peil;
 $n_inputs++ if $ctgs;
+$n_inputs++ if $long;
 $n_inputs++ if $bam;
 $n_inputs == 0
-  and err("No read files specified. Use --R1/--R2 or --se or --peil or --ctgs or --bam");
+  and err("No read files specified. Use --R1/--R2 or --se or --peil or --ctgs or --long or --bam");
 $n_inputs > 1
-  and err("Can not mix read file types. Either (1) --R1/--R2 (2) --se (3) --peil (4) --ctgs (5) --bam");
+  and err("Can not mix read file types. Either (1) --R1/--R2 (2) --se (3) --peil (4) --ctgs (5) --long (6) --bam");
 ($pe1 xor $pe2)
   and err("Both --R1 and --R2 must be specified for paired-end reads");
 
@@ -154,7 +156,7 @@ if ($bam) {
   msg("Using BAM file '$bam' instead of aligning reads.");
 }
 else {
-  for my $readfn ($pe1, $pe2, $se, $peil, $ctgs) {
+  for my $readfn ($pe1, $pe2, $se, $peil, $ctgs, $long) {
     next unless $readfn;
     -r $readfn or err("Can not read sequence file: $readfn");
     push @reads, abs_path($readfn);
@@ -407,7 +409,7 @@ my @bam_cmd = (
   @pre_cmd,
   # reference prep
   "samtools faidx $refdir/ref.fa",
-  ( $bam ? () : "bwa index $refdir/ref.fa" ),
+  ( $bam || $long ? () : "bwa index $refdir/ref.fa" ),
   "mkdir -p $refdir/genomes && cp -f $refdir/ref.fa $refdir/genomes/ref.fa",
   "ln -sf $refdir/ref.fa .",
   "ln -sf $refdir/ref.fa.fai .",
@@ -416,12 +418,15 @@ my @bam_cmd = (
   ( $nfeat > 0 ? "snpEff build -c $refdir/snpeff.config -dataDir . -gff3 ref" 
                : () ),
   # make unclipped BAM (indexed inline with --write-index)
-  ($bam ? "samtools addreplacerg -w -r 'ID:$rgid\\tSM:$rgid' -u \Q$bam\E" : "bwa mem $bwaopt -t $cpus $refdir/ref.fa ".join(' ', map { "\Q$_\E" } @reads))
-    .($ctgs ? " | samtools sort $sortopt --write-index -o $prefix.bam##idx##$prefix.bam.bai -"
-            : ($bam ? " | samtools sort -n $sortopt_u" : "")
-             ." | samtools fixmate -m -u - -"
-             ." | samtools sort $sortopt_u"
-             ." | samtools markdup $sort_temp $sam_cpus -r -s $bam_fmt --write-index - $prefix.bam##idx##$prefix.bam.bai"),
+  ($long
+    ? "minimap2 -ax lr:hq -Y --secondary=no -R '\@RG\\tID:$rgid\\tSM:$rgid' -t $cpus $refdir/ref.fa \Q$reads[0]\E"
+      ." | samtools sort $sort_temp $sam_cpus $sort_ram $bam_fmt --write-index -o $prefix.bam##idx##$prefix.bam.bai -"
+    : ($bam ? "samtools addreplacerg -w -r 'ID:$rgid\\tSM:$rgid' -u \Q$bam\E" : "bwa mem $bwaopt -t $cpus $refdir/ref.fa ".join(' ', map { "\Q$_\E" } @reads))
+      .($ctgs ? " | samtools sort $sortopt --write-index -o $prefix.bam##idx##$prefix.bam.bai -"
+              : ($bam ? " | samtools sort -n $sortopt_u" : "")
+               ." | samtools fixmate -m -u - -"
+               ." | samtools sort $sortopt_u"
+               ." | samtools markdup $sort_temp $sam_cpus -r -s $bam_fmt --write-index - $prefix.bam##idx##$prefix.bam.bai")),
 );
 
 run_cmd($_) for @bam_cmd;
@@ -467,7 +472,8 @@ if ($mincov == 0) {
 # - we can filter on $mincov because later samtools depth will
 #   replace any sites 0 < mincov < DP with 'N', and 0 with '-'.
 
-$fbopt = "-p 2 -P 0 -C 2 -F 0.05 --min-coverage $mincov".
+my $fb_long = $long ? "-F 0.2 --use-best-n-alleles 4 --limit-coverage 200" : "-F 0.05";
+$fbopt = "-p 2 -P 0 -C 2 $fb_long --min-coverage $mincov".
          " --min-repeat-entropy 1.0 -q $basequal -m $mapqual --strict-vcf ".
          " $fbopt";  # append --fbopt from command line to override previous
 $fbopt .= " --targets \Q$targets\E" if $targets;
@@ -479,15 +485,17 @@ my $bcf_filter = qq{FMT/GT="1/1" && QUAL>=$minqual && FMT/DP>=$mincov};
 $bcf_filter .= qq{ && $qfrac>=$minfrac} if $minfrac > 0;
 
 my $clipbam = "$tmpdir/$EXE.$$.clipped.bam";
+my $fb_bam = $long ? "$prefix.bam" : "\Q$clipbam\E";
 my @call_cmd = (
-  # build temporary samclip+MAPQ-filtered BAM for freebayes (preserves sort order, no re-sort)
-  "samtools view -h -q $mapqual $sam_cpus $prefix.bam"
-    ." | samclip --max $maxsoft --ref $refdir/ref.fa.fai"
-    ." | samtools view -b $sam_cpus -O bam,level=1 --write-index -o \Q$clipbam\E##idx##\Q$clipbam.bai\E -",
+  # build temporary samclip+MAPQ-filtered BAM for freebayes (skipped for --long reads)
+  ( $long ? () :
+    "samtools view -h -q $mapqual $sam_cpus $prefix.bam"
+      ." | samclip --max $maxsoft --ref $refdir/ref.fa.fai"
+      ." | samtools view -b $sam_cpus -O bam,level=1 --write-index -o \Q$clipbam\E##idx##\Q$clipbam.bai\E -" ),
   # call variants
   "fasta_generate_regions.py $refdir/ref.fa.fai $chunk_size > $refdir/ref.txt",
-  "freebayes-parallel $refdir/ref.txt $cpus $fbopt -f $refdir/ref.fa \Q$clipbam\E > $prefix.raw.vcf",
-  "rm -f \Q$clipbam\E \Q$clipbam.bai\E",
+  "freebayes-parallel $refdir/ref.txt $cpus $fbopt -f $refdir/ref.fa $fb_bam > $prefix.raw.vcf",
+  ( $long ? () : "rm -f \Q$clipbam\E \Q$clipbam.bai\E" ),
   # only keep homozygous, trim unused alt alleles, normalize REF/ALT and remove most tags
   "bcftools view --trim-alt-alleles $prefix.raw.vcf ".
    " | bcftools view --include '$bcf_filter' -".
@@ -498,7 +506,9 @@ my @call_cmd = (
 if ($sv) {
   my $dysgu_wd = "$tmpdir/$EXE.$$.dysgu";
   my $dysgu_cpus = min(4, $cpus);
-  my $dysgu_mode = ($se || $ctgs) ? '--mode pe --paired False' : '--mode pe';
+  my $dysgu_mode = $long ? '--mode nanopore-r10'
+                 : ($se || $ctgs) ? '--mode pe --paired False'
+                 : '--mode pe';
   push @call_cmd,
     "rm -rf \Q$dysgu_wd\E",
     "dysgu run -p $dysgu_cpus $dysgu_mode --diploid False $refdir/ref.fa \Q$dysgu_wd\E $prefix.bam -o $prefix.sv.raw.vcf",
@@ -898,6 +908,7 @@ sub setOptions {
     {OPT=>"R2|pe2|right=s",  VAR=>\$pe2, DEFAULT=>'', DESC=>"Reads, paired-end R2 (right)"},
     {OPT=>"se|single=s",  VAR=>\$se, DEFAULT=>'', DESC=>"Single-end reads"},
     {OPT=>"ctgs|contigs=s",  VAR=>\$ctgs, DEFAULT=>'', DESC=>"Don't have reads use these contigs"},
+    {OPT=>"long|ont=s",  VAR=>\$long, DEFAULT=>'', DESC=>"High-quality long reads (ONT R10.4+ SUP / PacBio HiFi)"},
     {OPT=>"peil=s",  VAR=>\$peil, DEFAULT=>'', DESC=>"Reads, paired-end R1/R2 interleaved"},
     {OPT=>"bam=s",  VAR=>\$bam, DEFAULT=>'', DESC=>"Use this BAM file instead of aligning reads"},
     {OPT=>"targets=s",  VAR=>\$targets, DEFAULT=>'', DESC=>"Only call SNPs from this BED file"},
@@ -945,6 +956,7 @@ sub usage {
   print "SYNOPSIS\n  $EXE $VERSION - $SYNOPSIS\n",
         "USAGE\n",
         "  $EXE [options] --outdir <dir> --ref <ref> --R1 <R1.fq.gz> --R2 <R2.fq.gz>\n",
+        "  $EXE [options] --outdir <dir> --ref <ref> --long <ont.fq.gz>\n",
         "  $EXE [options] --outdir <dir> --ref <ref> --ctgs <contigs.fa>\n",
         "  $EXE [options] --outdir <dir> --ref <ref> --bam <reads.bam>\n",
         "";

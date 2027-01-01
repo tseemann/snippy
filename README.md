@@ -82,6 +82,7 @@ Extension | Description
 ----------|--------------
 .tab | A simple [tab-separated](http://en.wikipedia.org/wiki/Tab-separated_values) summary of all the variants
 .vcf | The final annotated variants in [VCF](http://en.wikipedia.org/wiki/Variant_Call_Format) format
+.sv.vcf | Large indels and structural variants called by `dysgu` (disable with `--nosv`)
 .bam | The alignments in [BAM](http://en.wikipedia.org/wiki/SAMtools) format. Includes unmapped, multimapping reads. Excludes duplicates.
 .bam.bai | Index for the .bam file
 .log | A log file with the commands run and their outputs
