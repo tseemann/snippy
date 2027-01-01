@@ -303,6 +303,19 @@ each isolate's `--outdir`.
 It will also run `snippy-core` at the end to generate the
 core genome SNP alignment files `core.*`.
 
+## Running `snippy-core`
+
+`snippy-core` combines a set of Snippy output folders generated against the same
+reference genome into a whole-genome alignment (`core.full.aln`), a core SNP
+alignment (`core.aln`), and a multi-sample VCF (`core.vcf`):
+
+Option | Default | Description
+-------|---------|------------
+`--prefix` | `core` | Output filename prefix for all generated alignment and summary files.
+`--fuzzy` | `0.95` | Soft-core fraction (`> 0` and `<= 1`) passed to `coresnpfilter -c` when generating `core.aln` (`1` = strict 100% core).
+`--complex` | OFF | Align unequal-length `complex` variants via Needleman-Wunsch to recover embedded SNPs instead of masking those sites as `-`.
+`--maxhap` | `100` | Maximum haplotype/variant length (bp) to decompose into individual SNPs.
+
 ## Output Files
 
 Extension | Description
