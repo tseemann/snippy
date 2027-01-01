@@ -494,6 +494,7 @@ if ($asm) {
     }
     chomp;
     my($chr, $pos, $id, $ref, $alt, $qual, $flt, $info) = split m/\t/;
+    next unless $ref =~ m/^[ACGTacgt]+$/ && $alt =~ m/^[ACGTacgt]+$/;
     my($lr, $la) = (length($ref), length($alt));
     my $type = ($lr == 1 && $la == 1) ? 'snp'
              : ($lr == $la)           ? 'mnp'
