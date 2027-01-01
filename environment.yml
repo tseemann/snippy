@@ -10,6 +10,7 @@ dependencies:
   - bcftools >=1.24
   - bedtools
   - freebayes >=1.1
+  - dysgu
   - vcflib
   - snpEff >=4.3,<5
   - core-snp-filter
