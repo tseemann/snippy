@@ -422,7 +422,7 @@ my @bam_cmd = (
     : $long
       ? "minimap2 -ax lr:hq -Y --secondary=no -R '\@RG\\tID:$rgid\\tSM:$rgid' -t $cpus $refdir/ref.fa \Q$reads[0]\E"
         ." | samtools sort $sort_temp $sam_cpus $sort_ram $bam_fmt --write-index -o $prefix.bam##idx##$prefix.bam.bai -"
-      : ($bam ? "samtools addreplacerg --reference $refdir/ref.fa -w -r 'ID:$rgid\\tSM:$rgid' -u \Q$bam\E" : "bwa mem $bwaopt -t $cpus $refdir/ref.fa ".join(' ', map { "\Q$_\E" } @reads))
+      : ($bam ? "samtools addreplacerg $sam_cpus --reference $refdir/ref.fa -w -r 'ID:$rgid\\tSM:$rgid' -u \Q$bam\E" : "bwa mem $bwaopt -t $cpus $refdir/ref.fa ".join(' ', map { "\Q$_\E" } @reads))
         .($ctgs ? " | samtools sort $sortopt --write-index -o $prefix.bam##idx##$prefix.bam.bai -"
                 : ($bam ? " | samtools sort -n $sortopt_u" : "")
                  ." | samtools fixmate -m -u - -"
@@ -660,7 +660,7 @@ my @cmd = (
 
 if ($unmapped) {
   my $qcpus = min(3, $cpus);
-  push @cmd, "samtools view -u -f 4 $prefix.bam"
+  push @cmd, "samtools view $sam_cpus -u -f 4 $prefix.bam"
             ." | samtools sort -n $sortopt_u"
             ." | samtools fastq -v 20 --threads $qcpus -c 5 -N"
             ." -s $prefix.unmapped_SE.fq.gz"
