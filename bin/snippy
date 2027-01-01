@@ -339,7 +339,8 @@ if ($nfeat > 0) {
 my $refsize = -s "$refdir/ref.fa";  # rough size in bases
 my $num_chunks = 1 + 4*($cpus-1); # oversample 4x for run-time variation but 1 for --cpus 1
 my $chunk_size = max( $MIN_FREEBAYES_CHUNK_SIZE, int( $refsize / $num_chunks ) ); # bases per chunk
-msg("Freebayes will process $num_chunks chunks of $chunk_size bp, $cpus chunks at a time.");
+msg("Freebayes will process $num_chunks chunks of $chunk_size bp, $cpus chunks at a time.")
+  unless $asm;
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
 # prepare the command options
@@ -348,7 +349,7 @@ unless ($rgid) {
   $rgid = basename(getcwd());
 }
 $rgid =~ s/[^\w.-]/_/g;
-msg("Using BAM RG (Read Group) ID: $rgid");
+msg($asm ? "Using sample ID: $rgid" : "Using BAM RG (Read Group) ID: $rgid");
 
 $bwaopt .= qq{ -Y -M -R '\@RG\\tID:$rgid\\tSM:$rgid'};
 $bwaopt .= ' -p' if $peil;
