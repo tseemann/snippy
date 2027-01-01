@@ -6,9 +6,11 @@ dependencies:
   - art
   - rtg-tools
   - bwa >=0.7.12
-  - samtools >=1.19
-  - bcftools >=1.19
+  - minimap2
+  - samtools >=1.24
+  - bcftools >=1.24
   - freebayes >=1.3
+  - delly >=2.0
   - vcflib
   - snpEff >=4.3,<5
   - core-snp-filter
@@ -16,7 +18,6 @@ dependencies:
   - samclip
   - seqtk
   - bedtools
-  - minimap2
   - parallel
   - perl >=5.18.0
   - perl-bioperl-core >=1.7.2
