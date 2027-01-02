@@ -123,7 +123,7 @@ Extension | Description
 `.aligned.fa.bed` | BED mask of low/zero coverage and heterozygous sites used for consensus
 `.vcf.gz` | Compressed .vcf file via [BGZIP](http://blastedbio.blogspot.com.au/2011/11/bgzf-blocked-bigger-better-gzip.html)
 `.vcf.gz.csi` | Index for the .vcf.gz via `bcftools index`
-`.fastp.json` | JSON trimming report from `fastp` (Illumina reads; disable trimming with `--no-trim`)
+`.fastp.json` | JSON trimming report from `fastp` (Illumina reads; disable with `--notrim`)
 
 ### Up to v3.x only
 
@@ -260,8 +260,8 @@ Option | Default | Description
 `--minfrac` | `0.9` | Minimum base-quality-weighted allele fraction `QA/(QA+QR)` for both SNPs and indels (`0` = OFF).
 `--minqual` | `30` | Minimum VCF variant call quality (`QUAL` column).
 `--nosv` | OFF | Disables large-indel and structural variant calling with `delly` (skips `snps.sv.vcf` and large-indel merging).
-`--trim` | ON | Trim Illumina reads (`--R1`/`--R2`, `--se`, `--peil`) for adapters and low-quality tails using `fastp` (using `--basequal` for quality trimming) streamed directly into `bwa mem` (use `--no-trim` to disable).
-`--fastpopt` | `''` | Extra options to pass to `fastp` when trimming is enabled.
+`--notrim` | OFF | Disables Illumina read adapter and low-quality tail trimming with `fastp` (trimming is ON by default using `--basequal`, streamed directly into `bwa mem`).
+`--fastpopt` | `''` | Extra options to pass to `fastp` during read trimming.
 
 
 # Core SNP phylogeny

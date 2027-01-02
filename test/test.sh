@@ -405,8 +405,8 @@ teardown_file() {
   [ -s "$TEST_TMP/pe_opts/snps.report.txt" ]
 }
 
-@test "snippy --trim (default ON) streams fastp into bwa, supports --no-trim, --fastpopt, --all-files" {
-  # PE default (--trim ON): fastp runs and snps.fastp.json is cleaned up without --all-files
+@test "snippy trims Illumina reads with fastp by default, supports --notrim, --fastpopt, --all-files" {
+  # PE default (trimming ON): fastp runs and snps.fastp.json is cleaned up without --all-files
   run snippy --cpus "$CPUS" --ram 2 --force --nosv \
     --outdir "$TEST_TMP/pe_trim" --ref "$REF_FA" \
     --R1 "$TEST_TMP/R1.fq" --R2 "$TEST_TMP/R2.fq"
@@ -416,7 +416,7 @@ teardown_file() {
   grep -q "fastp " "$TEST_TMP/pe_trim/snps.log"
   [ "$(awk 'NR>1 && $3=="snp"' "$TEST_TMP/pe_trim/snps.tab" | wc -l)" -ge 10 ]
 
-  # SE default (--trim ON) + --all-files + --fastpopt (keeps snps.fastp.json)
+  # SE default (trimming ON) + --all-files + --fastpopt (keeps snps.fastp.json)
   run snippy --cpus "$CPUS" --ram 2 --force --all-files --fastpopt "--length_required 40" \
     --outdir "$TEST_TMP/se_trim" --ref "$REF_FA" \
     --se "$TEST_TMP/R1.fq"
@@ -424,8 +424,8 @@ teardown_file() {
   [ -s "$TEST_TMP/se_trim/snps.vcf" ]
   [ -s "$TEST_TMP/se_trim/snps.fastp.json" ]
 
-  # --no-trim disables fastp completely (no snps.fastp.json even with --all-files)
-  run snippy --cpus "$CPUS" --ram 2 --force --nosv --no-trim --all-files \
+  # --notrim disables fastp completely (no snps.fastp.json even with --all-files)
+  run snippy --cpus "$CPUS" --ram 2 --force --nosv --notrim --all-files \
     --outdir "$TEST_TMP/se_notrim" --ref "$REF_FA" \
     --se "$TEST_TMP/R1.fq"
   [ "$status" -eq 0 ]
@@ -433,13 +433,15 @@ teardown_file() {
   [ ! -e "$TEST_TMP/se_notrim/snps.fastp.json" ]
   ! grep -q "fastp " "$TEST_TMP/se_notrim/snps.log"
 
-  # Non-Illumina (--asm) with explicit --trim warns and skips cleanly
-  run snippy --cpus "$CPUS" --ram 2 --force --trim \
-    --outdir "$TEST_TMP/asm_trim" --ref "$REF_FA" \
+  # Non-Illumina (--asm) skips fastp cleanly and old --trim flag is rejected
+  run snippy --cpus "$CPUS" --ram 2 --force \
+    --outdir "$TEST_TMP/asm_notrim" --ref "$REF_FA" \
     --asm "$TEST_TMP/mut.fa"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"WARNING:"*"--trim"* ]]
-  [ ! -e "$TEST_TMP/asm_trim/snps.fastp.json" ]
+  [ ! -e "$TEST_TMP/asm_notrim/snps.fastp.json" ]
+
+  run snippy --trim --outdir "$TEST_TMP/old_trim" --ref "$REF_FA" --asm "$TEST_TMP/mut.fa"
+  [ "$status" -ne 0 ]
 
   # FASTA reads for --se must fail loudly (no base qualities for FreeBayes / fastp)
   awk 'NR%4==1{sub(/^@/,">"); print; next} NR%4==2{print}' "$TEST_TMP/R1.fq" > "$TEST_TMP/R1.fa"
@@ -460,8 +462,8 @@ teardown_file() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"Clamping fastp --cut_mean_quality"* ]]
 
-  # Re-running --force --no-trim --all-files removes stale snps.fastp.json
-  run snippy --cpus "$CPUS" --ram 2 --force --nosv --no-trim --all-files \
+  # Re-running --force --notrim --all-files removes stale snps.fastp.json
+  run snippy --cpus "$CPUS" --ram 2 --force --nosv --notrim --all-files \
     --outdir "$TEST_TMP/se_trim" --ref "$REF_FA" \
     --se "$TEST_TMP/R1.fq"
   [ "$status" -eq 0 ]
