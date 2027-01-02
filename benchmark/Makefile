@@ -10,16 +10,20 @@ SNP_RATE   ?= 0.002
 INDEL_RATE ?= 0.0002
 CALLERS    ?= snippy5,snippy4,nasp,cfsan,snvphyl,bcftools
 
-.PHONY: all envs clean help
+MAMBA      ?= $(shell command -v micromamba || command -v mamba || command -v conda)
+ENVS_DIR   ?= envs
+
+.PHONY: all envs clean clean-envs help
 
 help:
 	@echo "Snippy v5 multi-caller mini-genome benchmark"
 	@echo "Usage:"
+	@echo "  make envs                        # create isolated envs in benchmark/envs/ (skips existing)"
 	@echo "  make all SEED=42 CPUS=4 JOBS=1   # sequential jobs, 4 threads each"
 	@echo "  make all JOBS=32 CPUS=4          # parallel jobs on a 128-core server"
 	@echo "  make all SEED=123                # reproduce with a different seed"
-	@echo "  make envs                        # create isolated conda envs"
 	@echo "  make clean                       # remove work/ and results/"
+	@echo "  make clean-envs                  # remove benchmark/envs/"
 
 all:
 	python3 run_benchmark.py \
@@ -34,10 +38,16 @@ all:
 		--callers $(CALLERS)
 
 envs:
-	micromamba create -y -n snippy4 -c conda-forge -c bioconda snippy=4.6.0
-	micromamba create -y -n nasp -c conda-forge -c bioconda nasp
-	micromamba create -y -n cfsan -c conda-forge -c bioconda snp-pipeline 'setuptools<81' bowtie2 samtools bcftools varscan picard
-	micromamba create -y -n snvphyl -c conda-forge -c bioconda snvphyl-tools smalt freebayes bcftools samtools mummer vcflib
+	@test -n "$(MAMBA)" || { echo "ERROR: micromamba, mamba, or conda not found in PATH" >&2; exit 1; }
+	@mkdir -p "$(ENVS_DIR)"
+	@if [ -d "$(ENVS_DIR)/snippy-bench" ]; then echo "=== Env $(ENVS_DIR)/snippy-bench already exists, skipping ==="; else $(MAMBA) env create -y -p "$(ENVS_DIR)/snippy-bench" -f environment.yml; fi
+	@if [ -d "$(ENVS_DIR)/snippy4" ]; then echo "=== Env $(ENVS_DIR)/snippy4 already exists, skipping ==="; else $(MAMBA) create -y -p "$(ENVS_DIR)/snippy4" -c conda-forge -c bioconda snippy=4.6.0; fi
+	@if [ -d "$(ENVS_DIR)/nasp" ]; then echo "=== Env $(ENVS_DIR)/nasp already exists, skipping ==="; else $(MAMBA) create -y -p "$(ENVS_DIR)/nasp" -c conda-forge -c bioconda nasp; fi
+	@if [ -d "$(ENVS_DIR)/cfsan" ]; then echo "=== Env $(ENVS_DIR)/cfsan already exists, skipping ==="; else $(MAMBA) create -y -p "$(ENVS_DIR)/cfsan" -c conda-forge -c bioconda snp-pipeline 'setuptools<81' bowtie2 samtools bcftools varscan picard; fi
+	@if [ -d "$(ENVS_DIR)/snvphyl" ]; then echo "=== Env $(ENVS_DIR)/snvphyl already exists, skipping ==="; else $(MAMBA) create -y -p "$(ENVS_DIR)/snvphyl" -c conda-forge -c bioconda snvphyl-tools smalt freebayes bcftools samtools mummer vcflib; fi
 
 clean:
 	rm -rf work results __pycache__
+
+clean-envs:
+	rm -rf "$(ENVS_DIR)"

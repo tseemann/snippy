@@ -38,7 +38,7 @@ Calls are evaluated against ground-truth VCFs using `rtg vcfeval --squash-ploidy
 ## Reproducing with Any Seed
 
 ```sh
-# 1. Create isolated envs for snippy4, nasp, cfsan, and snvphyl (one-time)
+# 1. Create isolated envs in benchmark/envs/ (one-time; skips any env that already exists)
 make -C benchmark envs
 
 # 2. Run all 5 datasets with default seed (42)

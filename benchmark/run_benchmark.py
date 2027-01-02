@@ -553,6 +553,22 @@ def compute_metrics(tp: int, fp: int, fn: int) -> tuple[float, float, float]:
     return prec, rec, f1
 
 
+def default_env_bin(name: str) -> str:
+    """Resolve bin dir for env <name>: prefer benchmark/envs/<name>/bin, then global conda/mamba roots."""
+    local = BENCH_DIR / "envs" / name / "bin"
+    candidates = [local]
+    mamba_root = os.environ.get("MAMBA_ROOT_PREFIX")
+    if mamba_root:
+        candidates.append(Path(mamba_root) / "envs" / name / "bin")
+    home = Path.home()
+    for root in ("micromamba", "miniforge3", "mambaforge", "miniconda3", "anaconda3"):
+        candidates.append(home / root / "envs" / name / "bin")
+    for p in candidates:
+        if p.is_dir():
+            return str(p)
+    return str(local)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--seed", type=int, default=42)
@@ -571,11 +587,11 @@ def main() -> None:
     ap.add_argument("--indel-rate", type=float, default=0.0002)
     ap.add_argument("--work", type=Path, default=BENCH_DIR / "work")
     ap.add_argument("--out", type=Path, default=BENCH_DIR / "results")
-    ap.add_argument("--snippy5-bin", type=str, default="/home/antigravity/micromamba/envs/snippy-bench/bin")
-    ap.add_argument("--snippy4-bin", type=str, default="/home/antigravity/micromamba/envs/snippy4/bin")
-    ap.add_argument("--nasp-bin", type=str, default="/home/antigravity/micromamba/envs/nasp/bin")
-    ap.add_argument("--cfsan-bin", type=str, default="/home/antigravity/micromamba/envs/cfsan/bin")
-    ap.add_argument("--snvphyl-bin", type=str, default="/home/antigravity/micromamba/envs/snvphyl/bin")
+    ap.add_argument("--snippy5-bin", type=str, default=default_env_bin("snippy-bench"))
+    ap.add_argument("--snippy4-bin", type=str, default=default_env_bin("snippy4"))
+    ap.add_argument("--nasp-bin", type=str, default=default_env_bin("nasp"))
+    ap.add_argument("--cfsan-bin", type=str, default=default_env_bin("cfsan"))
+    ap.add_argument("--snvphyl-bin", type=str, default=default_env_bin("snvphyl"))
     ap.add_argument("--callers", type=str, default="snippy5,snippy4,nasp,cfsan,snvphyl,bcftools")
     ap.add_argument("--force", action="store_true", help="Re-run callers even if cached outputs exist")
     args = ap.parse_args()
