@@ -79,10 +79,10 @@ Choose **one** input mode (cannot be mixed in a single run):
 
 Option | Data type | File format
 -------|-----------|------------
-`--R1` & `--R2` | Paired-end short reads (e.g. Illumina) | FASTQ or FASTA (`.gz` supported)
-`--peil` | Interleaved paired-end short reads | FASTQ or FASTA (`.gz` supported)
-`--se` | Single-end short reads (e.g. Illumina SE, IonTorrent) | FASTQ or FASTA (`.gz` supported)
-`--long` | High-accuracy long reads (ONT R10.4+ SUP, PacBio HiFi) | FASTQ or FASTA (`.gz` supported)
+`--R1` & `--R2` | Paired-end short reads (e.g. Illumina) | FASTQ (`.gz` supported)
+`--peil` | Interleaved paired-end short reads | FASTQ (`.gz` supported)
+`--se` | Single-end short reads (e.g. Illumina SE, IonTorrent) | FASTQ (`.gz` supported)
+`--long` | High-accuracy long reads (ONT R10.4+ SUP, PacBio HiFi) | FASTQ (`.gz` supported)
 `--asm` | Assembled genome / contigs (fast `minimap2` + `paftools.js` alignment) | FASTA (`.gz` supported)
 `--ctgs` | Assembled genome / contigs (shredded into 250 bp synthetic reads) | FASTA (`.gz` supported)
 `--bam` | Pre-aligned reads mapped to the same `--ref` (skips alignment) | BAM, CRAM, or SAM
@@ -287,7 +287,6 @@ can handle paired-end reads, single-end reads, and assembled contigs.
 # input.tab = ID R1 [R2]
 Isolate1	/path/to/R1.fq.gz	/path/to/R2.fq.gz
 Isolate1b	/path/to/R1.fastq.gz	/path/to/R2.fastq.gz
-Isolate1c	/path/to/R1.fa		/path/to/R2.fa
 # single end reads supported too
 Isolate2	/path/to/SE.fq.gz
 Isolate2b	/path/to/iontorrent.fastq

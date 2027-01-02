@@ -196,6 +196,18 @@ teardown_file() {
 
   run snippy --outdir "$TEST_TMP/e8" --ref "$REF_FA" --asm "$TEST_TMP/mut.fa" --subsample 0.5
   [ "$status" -ne 0 ]
+
+  run snippy --prefix "" --outdir "$TEST_TMP/e9" --ref "$REF_FA" --asm "$TEST_TMP/mut.fa"
+  [ "$status" -ne 0 ]
+
+  run snippy --basequal -1 --outdir "$TEST_TMP/e10" --ref "$REF_FA" --asm "$TEST_TMP/mut.fa"
+  [ "$status" -ne 0 ]
+
+  run snippy --mapqual -1 --outdir "$TEST_TMP/e11" --ref "$REF_FA" --asm "$TEST_TMP/mut.fa"
+  [ "$status" -ne 0 ]
+
+  run snippy --minqual -1 --outdir "$TEST_TMP/e12" --ref "$REF_FA" --asm "$TEST_TMP/mut.fa"
+  [ "$status" -ne 0 ]
 }
 
 # =====================================================================
@@ -428,6 +440,32 @@ teardown_file() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"WARNING:"*"--trim"* ]]
   [ ! -e "$TEST_TMP/asm_trim/snps.fastp.json" ]
+
+  # FASTA reads for --se must fail loudly (no base qualities for FreeBayes / fastp)
+  awk 'NR%4==1{sub(/^@/,">"); print; next} NR%4==2{print}' "$TEST_TMP/R1.fq" > "$TEST_TMP/R1.fa"
+  run snippy --cpus "$CPUS" --ram 2 --force --nosv \
+    --outdir "$TEST_TMP/se_fasta" --ref "$REF_FA" \
+    --se "$TEST_TMP/R1.fa"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"FASTA"* && "$output" == *"FASTQ"* ]]
+
+  # --basequal 0 and --basequal 35 must not crash fastp (--cut_mean_quality accepts 1..30)
+  run snippy --cpus "$CPUS" --ram 2 --force --nosv --basequal 0 \
+    --outdir "$TEST_TMP/se_bq0" --ref "$REF_FA" \
+    --se "$TEST_TMP/R1.fq"
+  [ "$status" -eq 0 ]
+  run snippy --cpus "$CPUS" --ram 2 --force --nosv --basequal 35 \
+    --outdir "$TEST_TMP/se_bq35" --ref "$REF_FA" \
+    --se "$TEST_TMP/R1.fq"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Clamping fastp --cut_mean_quality"* ]]
+
+  # Re-running --force --no-trim --all-files removes stale snps.fastp.json
+  run snippy --cpus "$CPUS" --ram 2 --force --nosv --no-trim --all-files \
+    --outdir "$TEST_TMP/se_trim" --ref "$REF_FA" \
+    --se "$TEST_TMP/R1.fq"
+  [ "$status" -eq 0 ]
+  [ ! -e "$TEST_TMP/se_trim/snps.fastp.json" ]
 }
 
 # =====================================================================

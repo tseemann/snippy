@@ -111,9 +111,10 @@ if ($check) {
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
 # type check parameters
 
+$prefix or err("Please provide a non-empty --prefix");
 $prefix =~ m{/} and err("File --prefix can not have slash '/' in it.");
 
-$reference or err("Please supply a reference FASTA/GBK/EMBL file with --reference");
+$reference or err("Please supply a reference FASTA or GenBank file with --reference");
 -r $reference or err("Invalid --reference filename");
 $reference = abs_path($reference);
 msg("Using reference: $reference");
@@ -146,6 +147,9 @@ $n_inputs > 1
 ($asm && ($report || $unmapped)) and err("Options --report and --unmapped can not be used with --asm (no BAM produced)");
 
 $maxsoft >= 0 or err("--maxsoft must be a non-negative integer");
+$mapqual >= 0 or err("--mapqual must be a non-negative integer");
+$basequal >= 0 or err("--basequal must be a non-negative integer");
+$minqual >= 0 or err("--minqual must be >= 0");
 $mincov >= 0 or err("--mincov must be >= 0");
 ($minfrac >= 0 && $minfrac <= 1) or err("--minfrac $minfrac must be between 0 and 1");
 
@@ -351,6 +355,10 @@ unless ($rgid) {
 $rgid =~ s/[^\w.-]/_/g;
 msg($asm ? "Using sample ID: $rgid" : "Using BAM RG (Read Group) ID: $rgid");
 
+if (($pe1 || $se || $peil || $long) && is_fasta_reads($reads[0])) {
+  err("Input reads appear to be FASTA (no base quality scores). Use FASTQ for --R1/--R2, --se, --peil, --long, or use --asm/--ctgs for assemblies.");
+}
+
 if ($trim && ($long || $asm || $ctgs || $bam)) {
   wrn("--trim is only supported for Illumina FASTQ reads (--R1/--R2, --se, --peil); skipping trimming")
     if $trim_explicit;
@@ -367,13 +375,21 @@ if ($trim) {
   my $fp_in = $pe1  ? "--in1 \Q$reads[0]\E --in2 \Q$reads[1]\E"
             : $peil ? "--interleaved_in --in1 \Q$reads[0]\E"
             :         "--in1 \Q$reads[0]\E";
+  my $cut_args = "";
+  if ($basequal > 0) {
+    my $cut_q = min(30, $basequal);
+    wrn("Clamping fastp --cut_mean_quality from --basequal $basequal to $cut_q (fastp accepts 1..30)")
+      if $basequal > 30;
+    $cut_args = " --cut_tail --cut_mean_quality $cut_q";
+  }
   my $fp_cmd = "fastp --thread $fastp_cpus $fp_in --qualified_quality_phred $basequal"
-             . " --cut_tail --cut_mean_quality $basequal --length_required 35"
-             . " --json $prefix.fastp.json --html /dev/null --stdout"
+             . "$cut_args --length_required 35"
+             . " --json \Q$prefix\E.fastp.json --html /dev/null --stdout"
              . ($fastpopt ? " $fastpopt" : "");
   $bwa_cmd = "$fp_cmd | bwa mem $bwaopt -t $bwa_cpus $refdir/ref.fa -";
 }
 else {
+  unlink "$prefix.fastp.json" if -e "$prefix.fastp.json";
   $bwa_cmd = "bwa mem $bwaopt -t $cpus $refdir/ref.fa " . join(' ', map { "\Q$_\E" } @reads);
 }
 
@@ -972,6 +988,22 @@ sub guess_format {
   return 'embl' if $line =~ m/^ID\s+/;
   return 'fasta' if $line =~ m/^\s*>/;
   return;
+}
+
+#----------------------------------------------------------------------
+
+sub is_fasta_reads {
+  my($fname) = @_;
+  my $fh;
+  if ($fname =~ m/\.gz$/i) {
+    open $fh, '-|', 'gzip', '-dc', $fname or return 0;
+  }
+  else {
+    open $fh, '<', $fname or return 0;
+  }
+  my $line = <$fh>;
+  close $fh;
+  return (defined $line && $line =~ m/^>/) ? 1 : 0;
 }
 
 #----------------------------------------------------------------------
