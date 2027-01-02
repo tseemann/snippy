@@ -58,7 +58,7 @@ envs:
 	@if [ -d "$(ENVS_DIR)/snippy4" ]; then echo "=== Env $(ENVS_DIR)/snippy4 already exists, skipping ==="; else $(MAMBA) create -y -p "$(ENVS_DIR)/snippy4" -c conda-forge -c bioconda snippy=4.6.0; fi
 	@if [ -d "$(ENVS_DIR)/nasp" ]; then echo "=== Env $(ENVS_DIR)/nasp already exists, skipping ==="; else $(MAMBA) create -y -p "$(ENVS_DIR)/nasp" -c conda-forge -c bioconda nasp; fi
 	@if [ -d "$(ENVS_DIR)/cfsan" ]; then echo "=== Env $(ENVS_DIR)/cfsan already exists, skipping ==="; else $(MAMBA) create -y -p "$(ENVS_DIR)/cfsan" -c conda-forge -c bioconda snp-pipeline 'setuptools<81' bowtie2 samtools bcftools varscan picard; fi
-	@if [ -d "$(ENVS_DIR)/snvphyl" ]; then echo "=== Env $(ENVS_DIR)/snvphyl already exists, skipping ==="; else $(MAMBA) create -y -p "$(ENVS_DIR)/snvphyl" -c conda-forge -c bioconda snvphyl-tools smalt freebayes bcftools samtools mummer vcflib; fi
+	@if [ -d "$(ENVS_DIR)/snvphyl" ]; then echo "=== Env $(ENVS_DIR)/snvphyl already exists, skipping ==="; else $(MAMBA) create -y -p "$(ENVS_DIR)/snvphyl" -c conda-forge -c bioconda snvphyl-tools smalt freebayes 'bcftools>=1.16' samtools mummer; fi
 
 clean:
 	rm -rf work results __pycache__

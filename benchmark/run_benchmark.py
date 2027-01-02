@@ -39,12 +39,25 @@ def log(msg: str) -> None:
         print(msg, flush=True)
 
 
-def run(cmd: str | list[str], env: dict[str, str] | None = None, cwd: Path | None = None) -> float:
+def run(
+    cmd: str | list[str],
+    env: dict[str, str] | None = None,
+    cwd: Path | None = None,
+    log_file: Path | None = None,
+) -> float:
     t0 = time.perf_counter()
-    if isinstance(cmd, str):
-        subprocess.run(["bash", "-o", "pipefail", "-c", cmd], check=True, env=env, cwd=cwd)
+    shell_cmd = ["bash", "-o", "pipefail", "-c", cmd] if isinstance(cmd, str) else cmd
+    if log_file is not None:
+        with log_file.open("a") as lfh:
+            res = subprocess.run(shell_cmd, env=env, cwd=cwd, stderr=lfh)
+        if res.returncode != 0:
+            tail = "\n".join(log_file.read_text(errors="replace").splitlines()[-30:])
+            raise RuntimeError(
+                f"Command failed (exit {res.returncode}); see {log_file}\n"
+                f"--- stderr tail ---\n{tail}"
+            )
     else:
-        subprocess.run(cmd, check=True, env=env, cwd=cwd)
+        subprocess.run(shell_cmd, check=True, env=env, cwd=cwd)
     return time.perf_counter() - t0
 
 
@@ -445,34 +458,36 @@ def run_snvphyl(ref_fa: Path, r1: Path, r2: Path | None, outdir: Path, cpus: int
         else f"-r 1 -f samsoft -y 0.5 '{outdir / 'ref_idx'}' '{r1.resolve()}'"
     )
 
+    log_file = outdir / "run.log"
     cmd = (
         f"samtools faidx '{ref_copy}' && "
-        f"find-repeats.pl '{ref_copy}' -l 150 -p 90 > '{repeats_bed}' 2>/dev/null && "
-        f"smalt index -k 13 -s 6 '{outdir / 'ref_idx'}' '{ref_copy}' >/dev/null 2>&1 && "
-        f"smalt map -n {cpus} {smalt_args} 2>/dev/null "
-        f"| samtools sort -@ {cpus} -o '{bam}' - 2>/dev/null && "
+        f"find-repeats.pl '{ref_copy}' -l 150 -p 90 > '{repeats_bed}' && "
+        f"smalt index -k 13 -s 6 '{outdir / 'ref_idx'}' '{ref_copy}' >/dev/null && "
+        f"smalt map -n {cpus} {smalt_args} "
+        f"| samtools sort -@ {cpus} -o '{bam}' - && "
         f"samtools index '{bam}' && "
         f"freebayes --pvar 0 --ploidy 1 --min-mapping-quality 30 --min-base-quality 30 "
-        f"--min-alternate-fraction 0.75 --min-alternate-count 10 -f '{ref_copy}' '{bam}' > '{fb_vcf}' 2>/dev/null && "
-        f"vcfallelicprimitives -k '{fb_vcf}' 2>/dev/null | vcfnoindels 2>/dev/null "
-        f"| bcftools view -O b -o '{fb_bcf}' 2>/dev/null && bcftools index -f '{fb_bcf}' && "
-        f"bcftools mpileup -Ou -f '{ref_copy}' -B -A '{bam}' 2>/dev/null "
-        f"| bcftools call --ploidy 1 -c -O b -o '{mp_bcf}' 2>/dev/null && "
-        f"bcftools filter -s 'coverage' -i 'DP>=10 || DP4[0]+DP4[1]>=10' -O b -o '{cov_mp_bcf}' '{mp_bcf}' 2>/dev/null && "
+        f"--min-alternate-fraction 0.75 --min-alternate-count 10 -f '{ref_copy}' '{bam}' > '{fb_vcf}' && "
+        f"bcftools norm -a -f '{ref_copy}' '{fb_vcf}' "
+        f"| bcftools view -v snps -O b -o '{fb_bcf}' && bcftools index -f '{fb_bcf}' && "
+        f"bcftools mpileup -Ou -f '{ref_copy}' -B -A '{bam}' "
+        f"| bcftools call --ploidy 1 -c -O b -o '{mp_bcf}' && "
+        f"bcftools filter -s 'coverage' -i 'DP>=10 || DP4[0]+DP4[1]>=10' -O b -o '{cov_mp_bcf}' '{mp_bcf}' && "
         f"bcftools index -f '{cov_mp_bcf}' && "
-        f"bcftools isec '{fb_bcf}' '{cov_mp_bcf}' -p '{isec_dir}' -c some -O b 2>/dev/null && "
-        f"bcftools filter -m + -e 'INFO/MQM<30 || INFO/AO/INFO/DP<0.75' '{isec_dir / '0002.bcf'}' 2>/dev/null "
-        f"| bcftools view -f PASS -v snps -O v -o '{out_vcf}' 2>/dev/null"
+        f"bcftools isec '{fb_bcf}' '{cov_mp_bcf}' -p '{isec_dir}' -c some -O b && "
+        f"bcftools filter -m + -e 'INFO/MQM<30 || INFO/AO/INFO/DP<0.75' '{isec_dir / '0002.bcf'}' "
+        f"| bcftools view -f PASS -v snps -O v -o '{out_vcf}'"
     )
-    elapsed = run(cmd, env=env, cwd=outdir)
+    elapsed = run(cmd, env=env, cwd=outdir, log_file=log_file)
 
     # Apply SNVPhyl's MUMmer repeat mask (find-repeats.pl) if any repeats were found
     if repeats_bed.exists() and repeats_bed.stat().st_size > 0:
         masked_vcf = outdir / "snvphyl.masked.vcf"
         elapsed += run(
-            f"bcftools view -T '^'{repeats_bed} '{out_vcf}' -O v -o '{masked_vcf}' 2>/dev/null",
+            f"bcftools view -T '^'{repeats_bed} '{out_vcf}' -O v -o '{masked_vcf}'",
             env=env,
             cwd=outdir,
+            log_file=log_file,
         )
         return masked_vcf, elapsed
 
