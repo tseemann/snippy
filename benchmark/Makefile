@@ -17,13 +17,27 @@ ENVS_DIR   ?= envs
 
 help:
 	@echo "Snippy v5 multi-caller mini-genome benchmark"
-	@echo "Usage:"
-	@echo "  make envs                        # create isolated envs in benchmark/envs/ (skips existing)"
+	@echo ""
+	@echo "Targets:"
+	@echo "  make envs                        # create isolated envs in $(ENVS_DIR)/ (skips existing)"
 	@echo "  make all SEED=42 CPUS=4 JOBS=1   # sequential jobs, 4 threads each"
 	@echo "  make all JOBS=32 CPUS=4          # parallel jobs on a 128-core server"
 	@echo "  make all SEED=123                # reproduce with a different seed"
 	@echo "  make clean                       # remove work/ and results/"
-	@echo "  make clean-envs                  # remove benchmark/envs/"
+	@echo "  make clean-envs                  # remove $(ENVS_DIR)/"
+	@echo ""
+	@echo "Variables (defaults):"
+	@echo "  SEED=$(SEED)             Random seed for genomes & read simulation"
+	@echo "  JOBS=$(JOBS)              Parallel benchmark jobs (total cores ~ JOBS x CPUS)"
+	@echo "  CPUS=$(CPUS)              Threads per caller job"
+	@echo "  DEPTH=$(DEPTH)            Peak read depth at 50% GC"
+	@echo "  GC_SIGMA=$(GC_SIGMA)       Nextera XT GC-bias sigma"
+	@echo "  SNP_RATE=$(SNP_RATE)      Planted SNP rate per bp"
+	@echo "  INDEL_RATE=$(INDEL_RATE)  Planted indel rate per bp"
+	@echo "  DATASETS=$(DATASETS)"
+	@echo "  CALLERS=$(CALLERS)"
+	@echo "  ENVS_DIR=$(ENVS_DIR)      Directory for isolated conda/mamba envs"
+	@echo "  MAMBA=$(MAMBA)"
 
 all:
 	python3 run_benchmark.py \
