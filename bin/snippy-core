@@ -120,9 +120,9 @@ if ($bed) {
     system('bash', '-o', 'pipefail', '-c',
            "minimap2 -D -P -w19 -m200 \Q$fasta\E \Q$fasta\E"
            ." | cut -f 1,3,4"
-           ." | sort -k1,1 -k2,2n"
+           ." | LC_ALL=C sort -k1,1 -k2,2n"
            ." | bedtools merge -i stdin"
-           ." > \Q$bed\E 2> /dev/null")
+           ." > \Q$bed\E")
            ==0 or err("Could not run minimap2/bedtools");
   }
   # load the bed - either the one we just created, or one provided via --mask

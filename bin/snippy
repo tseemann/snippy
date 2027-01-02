@@ -589,8 +589,11 @@ else {
 
   my $run_sv = $sv && !$se && !$ctgs;
   if ($run_sv && $bam) {
-    my $has_pe = qx(samtools view -f 1 $prefix.bam 2>/dev/null | head -n 1);
-    if (!$has_pe) {
+    open my $pe_fh, '-|', 'samtools', 'view', '-f', '1', "$prefix.bam"
+      or err("Could not run samtools view on $prefix.bam: $!");
+    my $has_pe = <$pe_fh>;
+    close $pe_fh;
+    if (!defined $has_pe) {
       msg("Skipping delly SV calling: input BAM has no paired-end reads");
       $run_sv = 0;
     }
