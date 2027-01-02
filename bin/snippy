@@ -89,6 +89,7 @@ sub parse_version {
   my($cmd, $min, $re) = @_;
   open my $VER, '-|', $cmd.' 2>&1' or err("Could not open pipe to '$cmd'");
   my $blob = join '', <$VER>;
+  close $VER;
   err("Could not read output of '$cmd'") unless $blob;
   my $ver = ($blob =~ $re) ? $1 : 0;
   err("Need $cmd >= $min but you have $ver - please upgrade it.")
@@ -266,6 +267,8 @@ while (my $seq = $in->next_seq) {
   }
 }
 $nseq > 0 or err("No sequences found in --reference $reference");
+my $ref_total_bp = sum(map { length($_) } values %refseq) || 0;
+$ref_total_bp > 0 or err("Reference --reference $reference contains only 0-bp sequences");
 msg("Wrote $nseq sequences to ref.fa");
 msg("Wrote $nfeat features to ref.gff");
 
@@ -409,7 +412,7 @@ my $bam_fmt = $cleanup ? "-O bam,level=1" : "";
 # use this so we don't depend on File::Slurp
 sub append_to_file {
   my($fname, @lines) = @_;
-  open my $fh, '>>', $fname;
+  open my $fh, '>>', $fname or die "ERROR: Could not write to '$fname': $!\n";
   print $fh @lines;
   close $fh;
 }
@@ -487,7 +490,7 @@ if ($mincov == 0 && !$asm) {
     my ($largest_chr) = sort { length($refseq{$b}) <=> length($refseq{$a}) } keys %refseq;
     my $sample_end = min(200_000, length($refseq{$largest_chr}));
     my @dps;
-    open my $dp_fh, '-|', "samtools depth -aa -r \Q$largest_chr:1-$sample_end\E -q $basequal -Q $mapqual -d 0 $prefix.bam"
+    open my $dp_fh, '-|', 'samtools', 'depth', '-aa', '-r', "$largest_chr:1-$sample_end", '-q', $basequal, '-Q', $mapqual, '-d', '0', "$prefix.bam"
       or err("Could not run samtools depth: $!");
     while (<$dp_fh>) {
       my (undef, undef, $d) = split m/\t/;
@@ -777,7 +780,7 @@ if ($asm) {
 else {
   %masked = %$subbed;
   open my $depth_fh, '-|', 'bash', '-o', 'pipefail', '-c',
-    "samtools depth $sam_cpus -aa -q $basequal -Q $mapqual -d 0 $prefix.bam | awk -F'\\t' '\$3 == 0 || \$3 < $mincov'"
+    "{ samtools depth $sam_cpus -aa -q $basequal -Q $mapqual -d 0 $prefix.bam | awk -F'\\t' '\$3 == 0 || \$3 < $mincov' ; } 2>> \Q$log_file\E"
     or err("Could not run samtools depth: $!");
   while (<$depth_fh>) {
     my($seqid, $pos, $cov) = split m/\t/;
@@ -796,7 +799,7 @@ else {
     ? qq{(GT="alt" && (QUAL<$minqual || $qfrac<$minfrac)) || (GT="het" && GT!="0/1")}
     : qq{GT="het" || (GT="alt" && QUAL<$minqual)};
   open my $het_fh, '-|', 'bash', '-o', 'pipefail', '-c',
-    qq{bcftools view --trim-alt-alleles $prefix.raw.vcf | bcftools query -i '$het_filter' -f '%CHROM\\t%POS\\t%REF\\n' -}
+    qq{{ bcftools view --trim-alt-alleles $prefix.raw.vcf | bcftools query -i '$het_filter' -f '%CHROM\\t%POS\\t%REF\\n' - ; } 2>> \Q$log_file\E}
     or err("Could not run bcftools query: $!");
   while (<$het_fh>) {
     chomp;
