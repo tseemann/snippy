@@ -57,11 +57,9 @@ while (<VCF>) {
   my $desc = "$chr:$pos $TYPE $refb=>$alt DP=$DP Q=$qual [$count]";
   my $begin = max(1, $pos-40); # put our SNP in the centre of the screen
 
-  my $echo = "\\n$DIVIDER\\n>$desc\\n";
-  $echo = "<PRE>".$echo."</PRE>\\n" if $html;
-  $echo =~ s/'/'\\''/g;
-
-  my $cmd = "printf '%b' '$echo' && samtools tview -p \Q$chr:$begin\E $opt \Q$bam\E \Q$ref\E";
+  (my $qdesc = $desc) =~ s/'/'\\''/g;
+  my $fmt = $html ? "<PRE>\\n%s\\n>%s\\n</PRE>\\n" : "\\n%s\\n>%s\\n";
+  my $cmd = "printf '$fmt' '$DIVIDER' '$qdesc' && samtools tview -p \Q$chr:$begin\E $opt \Q$bam\E \Q$ref\E";
   print $cmdfile $cmd,"\n";
 }
 close VCF;
