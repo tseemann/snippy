@@ -44,9 +44,15 @@ make -C benchmark envs
 # 2. Run all 5 datasets with default seed (42)
 make -C benchmark all SEED=42 CPUS=4
 
-# 3. Reproduce with a different seed
-make -C benchmark all SEED=123 CPUS=4
+# 3. Run in parallel on multi-core servers (total cores ≈ JOBS × CPUS)
+#    e.g. on a 128-core server (150 caller jobs run in a flat pool, slowest callers first):
+make -C benchmark all SEED=42 JOBS=32 CPUS=4
+
+# 4. Reproduce with a different seed
+make -C benchmark all SEED=123 JOBS=8 CPUS=2
 ```
+
+Use `JOBS` (`--jobs`) to run multiple `(dataset, genome, caller)` jobs concurrently and `CPUS` (`--cpus`) to set threads per caller job (aim for `JOBS × CPUS ≤ available cores`, e.g. `JOBS=32 CPUS=4` or `JOBS=64 CPUS=2` on 128 cores; `make -j` is not needed since `run_benchmark.py` manages the thread pool internally across all 25 read-simulation jobs and 150 caller/evaluation jobs).
 
 Outputs are written to `benchmark/results/benchmark_seed<SEED>.tsv` and `benchmark/results/summary_seed<SEED>.md`. Completed runs are cached per `(dataset, genome, caller)` (pass `--force` to recompute).
 

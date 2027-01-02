@@ -23,12 +23,20 @@ import random
 import re
 import shutil
 import subprocess
+import threading
 import time
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 BENCH_DIR = Path(__file__).resolve().parent
 REPO_DIR = BENCH_DIR.parent
+_LOG_LOCK = threading.Lock()
+
+
+def log(msg: str) -> None:
+    with _LOG_LOCK:
+        print(msg, flush=True)
 
 
 def run(cmd: str | list[str], env: dict[str, str] | None = None, cwd: Path | None = None) -> float:
@@ -245,10 +253,9 @@ def simulate_reads(
         eff_depth = kept_bases / max(1, genome_bp)
         pct = 100.0 * kept / max(1, total)
         unit = "pairs" if paired else "reads"
-        print(
+        log(
             f"  [sim {mut_fa.parent.name}] {seq_sys} {'2x' if paired else '1x'}{read_len}bp {mode} "
-            f"+ Nextera GC bias (sigma={gc_sigma}): kept {kept}/{total} {unit} ({pct:.1f}%), eff_depth {eff_depth:.1f}x",
-            flush=True,
+            f"+ Nextera GC bias (sigma={gc_sigma}): kept {kept}/{total} {unit} ({pct:.1f}%), eff_depth {eff_depth:.1f}x"
         )
         return out_r1, out_r2, eff_depth
 
@@ -549,7 +556,8 @@ def compute_metrics(tp: int, fp: int, fn: int) -> tuple[float, float, float]:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--cpus", type=int, default=4)
+    ap.add_argument("--cpus", type=int, default=4, help="Threads per caller job")
+    ap.add_argument("--jobs", type=int, default=1, help="Number of benchmark jobs to run in parallel (total cores ~ jobs * cpus)")
     ap.add_argument("--depth", type=int, default=50, help="Nominal peak coverage at 50%% GC")
     ap.add_argument(
         "--datasets",
@@ -571,6 +579,8 @@ def main() -> None:
     ap.add_argument("--callers", type=str, default="snippy5,snippy4,nasp,cfsan,snvphyl,bcftools")
     ap.add_argument("--force", action="store_true", help="Re-run callers even if cached outputs exist")
     args = ap.parse_args()
+    if args.jobs < 1:
+        raise ValueError("--jobs must be >= 1")
     gc_bias = not args.no_gc_bias
 
     work_dir = args.work / f"seed_{args.seed}"
@@ -616,127 +626,181 @@ def main() -> None:
         ("large_indel", "truth_large_indel.vcf.gz"),
     ]
 
+    t_bench0 = time.perf_counter()
+    log(
+        f"Benchmark: {len(datasets)} datasets x {len(genomes)} genomes x {len(callers)} callers "
+        f"= {len(datasets) * len(genomes) * len(callers)} jobs (jobs={args.jobs}, cpus/job={args.cpus})"
+    )
+
+    # Phase 1a: Prepare RTG SDFs and .fai indices once per genome (in parallel)
+    sdf_by_genome: dict[str, Path] = {}
+
+    def _prep_genome(gname: str) -> tuple[str, Path]:
+        gdir = genomes_dir / gname
+        ref_fa = gdir / "ref.fa"
+        if not (gdir / "ref.fa.fai").exists():
+            run(f"samtools faidx '{ref_fa}'")
+        return gname, prepare_sdf(ref_fa, gdir / "ref.sdf")
+
+    with ThreadPoolExecutor(max_workers=min(args.jobs, max(1, len(genomes)))) as ex:
+        for gname, sdf_dir in ex.map(_prep_genome, genomes):
+            sdf_by_genome[gname] = sdf_dir
+
+    # Phase 1b: Simulate reads for all (dataset, genome) pairs (in parallel)
+    sim_tasks: list[tuple[int, str, int, str]] = [
+        (didx, ds, gidx, gname)
+        for didx, ds in enumerate(datasets)
+        for gidx, gname in enumerate(genomes)
+    ]
+    reads_by_pair: dict[tuple[str, str], tuple[Path, Path | None, float]] = {}
+
+    def _sim_one(task: tuple[int, str, int, str]) -> tuple[str, str, Path, Path | None, float]:
+        didx, ds, gidx, gname = task
+        dcfg = DATASETS[ds]
+        mut_fa = genomes_dir / gname / "mut.fa"
+        reads_dir = work_dir / "reads" / gname
+        reads_dir.mkdir(parents=True, exist_ok=True)
+        qprof1 = dcfg.get("qprof1")
+        qprof2 = dcfg.get("qprof2")
+        r1, r2, eff_depth = simulate_reads(
+            mut_fa,
+            reads_dir,
+            args.depth,
+            args.seed * 1000 + didx * 100 + gidx + 1,
+            seq_sys=str(dcfg["seq_sys"]),
+            read_len=int(dcfg["read_len"]),
+            paired=bool(dcfg["paired"]),
+            frag_mean=int(dcfg.get("frag_mean", 350)),
+            frag_sd=int(dcfg.get("frag_sd", 50)),
+            qprof1=qprof1 if isinstance(qprof1, Path) else None,
+            qprof2=qprof2 if isinstance(qprof2, Path) else None,
+            gc_bias=gc_bias,
+            gc_sigma=args.gc_sigma,
+        )
+        return ds, gname, r1, r2, eff_depth
+
+    with ThreadPoolExecutor(max_workers=min(args.jobs, max(1, len(sim_tasks)))) as ex:
+        for ds, gname, r1, r2, eff_depth in ex.map(_sim_one, sim_tasks):
+            reads_by_pair[(ds, gname)] = (r1, r2, eff_depth)
+
+    # Phase 2: Run all (dataset, genome, caller) jobs in a flat pool (slowest callers first)
+    slow_priority = {"cfsan": 0, "snvphyl": 1, "nasp": 2, "snippy4": 3, "snippy5": 4, "bcftools": 5}
+    call_jobs: list[tuple[str, str, str]] = [
+        (ds, gname, caller)
+        for ds in datasets
+        for gname in genomes
+        for caller in callers
+    ]
+    if args.jobs > 1:
+        call_jobs.sort(key=lambda t: (slow_priority.get(t[2], 99), t[0], t[1]))
+
+    def _run_one(job: tuple[str, str, str]) -> tuple[str, str, str, list[dict[str, object]], float]:
+        ds, gname, caller = job
+        gdir = genomes_dir / gname
+        ref_fa = gdir / "ref.fa"
+        sdf_dir = sdf_by_genome[gname]
+        r1, r2, eff_depth = reads_by_pair[(ds, gname)]
+        cdir = work_dir / "runs" / ds / gname / caller
+        time_file = cdir / "elapsed_s.txt"
+        all_eval_done = (
+            not args.force
+            and (cdir / "norm.vcf.gz").exists()
+            and all((cdir / f"vcfeval_{cat}" / "summary.txt").exists() for cat, _ in categories)
+        )
+        job_rows: list[dict[str, object]] = []
+        if all_eval_done:
+            secs = float(time_file.read_text().strip()) if time_file.exists() else 0.0
+            log(f"=== Reusing cached {caller} on {ds}/{gname} ===")
+            for cat, _ in categories:
+                m = parse_vcfeval_summary(cdir / f"vcfeval_{cat}" / "summary.txt")
+                job_rows.append({
+                    "seed": args.seed,
+                    "dataset": ds,
+                    "genome": gname,
+                    "eff_depth": f"{eff_depth:.1f}",
+                    "caller": caller,
+                    "category": cat,
+                    "tp": m["tp"],
+                    "fp": m["fp"],
+                    "fn": m["fn"],
+                    "precision": f"{m['precision']:.4f}",
+                    "recall": f"{m['recall']:.4f}",
+                    "f1": f"{m['f1']:.4f}",
+                    "time_s": f"{secs:.2f}",
+                })
+            return ds, gname, caller, job_rows, secs
+
+        log(f"=== Running {caller} on {ds}/{gname} (seed={args.seed}, eff_depth={eff_depth:.1f}x) ===")
+        if caller == "snippy5":
+            vcf, secs = run_snippy5(ref_fa, r1, r2, cdir, args.cpus, env5)
+        elif caller == "snippy4":
+            vcf, secs = run_snippy4(ref_fa, r1, r2, cdir, args.cpus, env4)
+        elif caller == "nasp":
+            vcf, secs = run_nasp(ref_fa, r1, r2, cdir, args.cpus, Path(args.nasp_bin), env_nasp)
+        elif caller == "cfsan":
+            vcf, secs = run_cfsan(ref_fa, r1, r2, cdir, args.cpus, env_cfsan)
+        elif caller == "snvphyl":
+            vcf, secs = run_snvphyl(ref_fa, r1, r2, cdir, args.cpus, env_snvphyl)
+        elif caller == "bcftools":
+            vcf, secs = run_bcftools(ref_fa, r1, r2, cdir, args.cpus, env5)
+        else:
+            raise ValueError(f"Unknown caller: {caller}")
+
+        time_file.write_text(f"{secs:.4f}\n")
+        norm_gz = normalize_and_index_vcf(vcf, ref_fa, cdir / "norm.vcf.gz")
+
+        for cat, truth_name in categories:
+            truth_gz = gdir / truth_name
+            cat_call_gz = filter_call_vcf_by_category(norm_gz, cat, cdir / f"call_{cat}.vcf.gz")
+            m = evaluate_vcfeval(truth_gz, cat_call_gz, sdf_dir, cdir / f"vcfeval_{cat}")
+            job_rows.append({
+                "seed": args.seed,
+                "dataset": ds,
+                "genome": gname,
+                "eff_depth": f"{eff_depth:.1f}",
+                "caller": caller,
+                "category": cat,
+                "tp": m["tp"],
+                "fp": m["fp"],
+                "fn": m["fn"],
+                "precision": f"{m['precision']:.4f}",
+                "recall": f"{m['recall']:.4f}",
+                "f1": f"{m['f1']:.4f}",
+                "time_s": f"{secs:.2f}",
+            })
+        return ds, gname, caller, job_rows, secs
+
+    results_by_key: dict[tuple[str, str, str], tuple[list[dict[str, object]], float]] = {}
+    if args.jobs == 1:
+        for job in call_jobs:
+            ds, gname, caller, job_rows, secs = _run_one(job)
+            results_by_key[(ds, gname, caller)] = (job_rows, secs)
+    else:
+        with ThreadPoolExecutor(max_workers=args.jobs) as ex:
+            futures = [ex.submit(_run_one, job) for job in call_jobs]
+            for fut in as_completed(futures):
+                ds, gname, caller, job_rows, secs = fut.result()
+                results_by_key[(ds, gname, caller)] = (job_rows, secs)
+
+    # Assemble rows and aggregates in deterministic (datasets, genomes, callers, categories) order
     rows: list[dict[str, object]] = []
     agg: dict[tuple[str, str, str], dict[str, float]] = defaultdict(
         lambda: {"tp": 0, "fp": 0, "fn": 0, "time": 0.0}
     )
-
-    for didx, ds in enumerate(datasets):
-        dcfg = DATASETS[ds]
-        seq_sys = str(dcfg["seq_sys"])
-        read_len = int(dcfg["read_len"])
-        paired = bool(dcfg["paired"])
-        frag_mean = int(dcfg.get("frag_mean", 350))
-        frag_sd = int(dcfg.get("frag_sd", 50))
-        qprof1 = dcfg.get("qprof1")
-        qprof2 = dcfg.get("qprof2")
-        print(f"\n########## Dataset: {ds} ({dcfg['label']}) ##########", flush=True)
-
-        for gidx, gname in enumerate(genomes):
-            gdir = genomes_dir / gname
-            ref_fa = gdir / "ref.fa"
-            mut_fa = gdir / "mut.fa"
-            sdf_dir = prepare_sdf(ref_fa, gdir / "ref.sdf")
-
-            reads_dir = work_dir / "reads" / gname
-            reads_dir.mkdir(parents=True, exist_ok=True)
-            r1, r2, eff_depth = simulate_reads(
-                mut_fa,
-                reads_dir,
-                args.depth,
-                args.seed * 1000 + didx * 100 + gidx + 1,
-                seq_sys=seq_sys,
-                read_len=read_len,
-                paired=paired,
-                frag_mean=frag_mean,
-                frag_sd=frag_sd,
-                qprof1=qprof1 if isinstance(qprof1, Path) else None,
-                qprof2=qprof2 if isinstance(qprof2, Path) else None,
-                gc_bias=gc_bias,
-                gc_sigma=args.gc_sigma,
-            )
-
+    for ds in datasets:
+        for gname in genomes:
             for caller in callers:
-                cdir = work_dir / "runs" / ds / gname / caller
-                time_file = cdir / "elapsed_s.txt"
-                all_eval_done = (
-                    not args.force
-                    and (cdir / "norm.vcf.gz").exists()
-                    and all((cdir / f"vcfeval_{cat}" / "summary.txt").exists() for cat, _ in categories)
-                )
-                if all_eval_done:
-                    secs = float(time_file.read_text().strip()) if time_file.exists() else 0.0
-                    print(f"=== Reusing cached {caller} on {ds}/{gname} ===", flush=True)
-                    for cat, _ in categories:
-                        m = parse_vcfeval_summary(cdir / f"vcfeval_{cat}" / "summary.txt")
-                        rows.append({
-                            "seed": args.seed,
-                            "dataset": ds,
-                            "genome": gname,
-                            "eff_depth": f"{eff_depth:.1f}",
-                            "caller": caller,
-                            "category": cat,
-                            "tp": m["tp"],
-                            "fp": m["fp"],
-                            "fn": m["fn"],
-                            "precision": f"{m['precision']:.4f}",
-                            "recall": f"{m['recall']:.4f}",
-                            "f1": f"{m['f1']:.4f}",
-                            "time_s": f"{secs:.2f}",
-                        })
-                        agg[(ds, caller, cat)]["tp"] += m["tp"]
-                        agg[(ds, caller, cat)]["fp"] += m["fp"]
-                        agg[(ds, caller, cat)]["fn"] += m["fn"]
-                        if cat == "all":
-                            agg[(ds, caller, cat)]["time"] += secs
-                    continue
-
-                print(
-                    f"=== Running {caller} on {ds}/{gname} (seed={args.seed}, eff_depth={eff_depth:.1f}x) ===",
-                    flush=True,
-                )
-                if caller == "snippy5":
-                    vcf, secs = run_snippy5(ref_fa, r1, r2, cdir, args.cpus, env5)
-                elif caller == "snippy4":
-                    vcf, secs = run_snippy4(ref_fa, r1, r2, cdir, args.cpus, env4)
-                elif caller == "nasp":
-                    vcf, secs = run_nasp(ref_fa, r1, r2, cdir, args.cpus, Path(args.nasp_bin), env_nasp)
-                elif caller == "cfsan":
-                    vcf, secs = run_cfsan(ref_fa, r1, r2, cdir, args.cpus, env_cfsan)
-                elif caller == "snvphyl":
-                    vcf, secs = run_snvphyl(ref_fa, r1, r2, cdir, args.cpus, env_snvphyl)
-                elif caller == "bcftools":
-                    vcf, secs = run_bcftools(ref_fa, r1, r2, cdir, args.cpus, env5)
-                else:
-                    raise ValueError(f"Unknown caller: {caller}")
-
-                time_file.write_text(f"{secs:.4f}\n")
-                norm_gz = normalize_and_index_vcf(vcf, ref_fa, cdir / "norm.vcf.gz")
-
-                for cat, truth_name in categories:
-                    truth_gz = gdir / truth_name
-                    cat_call_gz = filter_call_vcf_by_category(norm_gz, cat, cdir / f"call_{cat}.vcf.gz")
-                    m = evaluate_vcfeval(truth_gz, cat_call_gz, sdf_dir, cdir / f"vcfeval_{cat}")
-                    rows.append({
-                        "seed": args.seed,
-                        "dataset": ds,
-                        "genome": gname,
-                        "eff_depth": f"{eff_depth:.1f}",
-                        "caller": caller,
-                        "category": cat,
-                        "tp": m["tp"],
-                        "fp": m["fp"],
-                        "fn": m["fn"],
-                        "precision": f"{m['precision']:.4f}",
-                        "recall": f"{m['recall']:.4f}",
-                        "f1": f"{m['f1']:.4f}",
-                        "time_s": f"{secs:.2f}",
-                    })
-                    agg[(ds, caller, cat)]["tp"] += m["tp"]
-                    agg[(ds, caller, cat)]["fp"] += m["fp"]
-                    agg[(ds, caller, cat)]["fn"] += m["fn"]
+                job_rows, secs = results_by_key[(ds, gname, caller)]
+                for r in job_rows:
+                    rows.append(r)
+                    cat = str(r["category"])
+                    agg[(ds, caller, cat)]["tp"] += int(r["tp"])
+                    agg[(ds, caller, cat)]["fp"] += int(r["fp"])
+                    agg[(ds, caller, cat)]["fn"] += int(r["fn"])
                     if cat == "all":
                         agg[(ds, caller, cat)]["time"] += secs
+
+    log(f"All {len(call_jobs)} benchmark jobs finished in {time.perf_counter() - t_bench0:.1f}s wall-clock.")
 
     tsv_path = args.out / f"benchmark_seed{args.seed}.tsv"
     fieldnames = [

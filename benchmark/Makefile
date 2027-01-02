@@ -2,6 +2,7 @@ SHELL := /bin/bash
 
 SEED       ?= 42
 CPUS       ?= 4
+JOBS       ?= 1
 DEPTH      ?= 50
 DATASETS   ?= NS50_150PE,MSv3_250PE,HS20_100PE,GA2_75PE,MinS_50SE
 GC_SIGMA   ?= 0.11
@@ -14,7 +15,8 @@ CALLERS    ?= snippy5,snippy4,nasp,cfsan,snvphyl,bcftools
 help:
 	@echo "Snippy v5 multi-caller mini-genome benchmark"
 	@echo "Usage:"
-	@echo "  make all SEED=42 CPUS=4 DEPTH=50"
+	@echo "  make all SEED=42 CPUS=4 JOBS=1   # sequential jobs, 4 threads each"
+	@echo "  make all JOBS=32 CPUS=4          # parallel jobs on a 128-core server"
 	@echo "  make all SEED=123                # reproduce with a different seed"
 	@echo "  make envs                        # create isolated conda envs"
 	@echo "  make clean                       # remove work/ and results/"
@@ -23,6 +25,7 @@ all:
 	python3 run_benchmark.py \
 		--seed $(SEED) \
 		--cpus $(CPUS) \
+		--jobs $(JOBS) \
 		--depth $(DEPTH) \
 		--datasets $(DATASETS) \
 		--gc-sigma $(GC_SIGMA) \
