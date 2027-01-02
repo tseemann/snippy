@@ -179,6 +179,7 @@ else {
 
 check_dir('--tmpdir', $tmpdir, 1);
 $tmpdir = abs_path($tmpdir);
+$ENV{TMPDIR} = $tmpdir;
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
 # prepare output folder
@@ -456,11 +457,11 @@ my @bam_cmd = (
   "ln -sf $refdir/ref.fa.fai .",
   # snpeff index
   "mkdir -p $refdir/ref && gzip -c $refdir/ref.gff > $refdir/ref/genes.gff.gz",
-  ( $nfeat > 0 ? "snpEff -Xmx${ram}g build -c $refdir/snpeff.config -dataDir . -gff3 ref" 
+  ( $nfeat > 0 ? "snpEff -Djava.io.tmpdir=\Q$tmpdir\E -Xmx${ram}g build -c $refdir/snpeff.config -dataDir . -gff3 ref" 
                : () ),
   # alignment (PAF for --asm, unclipped BAM indexed inline for all read/BAM modes)
   ($asm
-    ? "minimap2 -cx asm5 --cs -t $cpus $refdir/ref.fa \Q$reads[0]\E | sort -k6,6 -k8,8n > \Q$asm_paf\E"
+    ? "minimap2 -cx asm5 --cs -t $cpus $refdir/ref.fa \Q$reads[0]\E | LC_ALL=C sort -T \Q$tmpdir\E -k6,6 -k8,8n > \Q$asm_paf\E"
     : $long
       ? "minimap2 -ax lr:hq -Y --secondary=no -R '\@RG\\tID:$rgid\\tSM:$rgid' -t $cpus $refdir/ref.fa \Q$reads[0]\E"
         ." | samtools sort $sort_temp $sam_cpus $sort_ram $bam_fmt --write-index -o $prefix.bam##idx##$prefix.bam.bai -"
@@ -674,7 +675,7 @@ else {
     unlink "$prefix.sv.raw.vcf";
 
     if ($nfeat > 0 && $n_sv_pass > 0) {
-      run_cmd("snpEff -Xmx${ram}g ann -noLog -noStats -no-downstream -no-upstream -no-utr -c $refdir/snpeff.config -dataDir . ref $sv_pass_fn > $prefix.sv.vcf");
+      run_cmd("snpEff -Djava.io.tmpdir=\Q$tmpdir\E -Xmx${ram}g ann -noLog -noStats -no-downstream -no-upstream -no-utr -c $refdir/snpeff.config -dataDir . ref $sv_pass_fn > $prefix.sv.vcf");
       unlink $sv_pass_fn;
     }
     else {
@@ -693,7 +694,7 @@ else {
 
 my @cmd = (
   # call consequences
-  ( $nfeat > 0 ? "snpEff -Xmx${ram}g ann -noLog -noStats -no-downstream -no-upstream -no-utr"
+  ( $nfeat > 0 ? "snpEff -Djava.io.tmpdir=\Q$tmpdir\E -Xmx${ram}g ann -noLog -noStats -no-downstream -no-upstream -no-utr"
                  ." -c $refdir/snpeff.config -dataDir . ref $prefix.filt.vcf > $prefix.vcf" 
                : "cp $prefix.filt.vcf $prefix.vcf" ),
   # prepare output files
