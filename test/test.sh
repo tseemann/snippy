@@ -238,6 +238,176 @@ teardown_file() {
   [ "$status" -ne 0 ]
 }
 
+@test "Snippy::Validate check_int rejects non-integers and out-of-range values" {
+  local I="-I$REPO_DIR/perl5"
+  for expr in \
+    'check_int("--x", undef, 0)' \
+    'check_int("--x", "", 0)' \
+    'check_int("--x", "abc", 0)' \
+    'check_int("--x", "1.5", 0)' \
+    'check_int("--x", -1, 0)' \
+    'check_int("--x", 0, 1)' \
+    'check_int("--x", 256, 0, 255)'
+  do
+    run perl "$I" -MSnippy::Validate=check_int -e "$expr"
+    [ "$status" -ne 0 ]
+  done
+
+  # Boundary values pass
+  run perl "$I" -MSnippy::Validate=check_int -e 'check_int("--x", 0, 0, 255); check_int("--x", 255, 0, 255); check_int("--x", -5)'
+  [ "$status" -eq 0 ]
+}
+
+@test "Snippy::Validate check_num rejects NaN, inf, strings, and out-of-range values" {
+  local I="-I$REPO_DIR/perl5"
+  for expr in \
+    'check_num("--x", undef, 0, 1)' \
+    'check_num("--x", "abc", 0, 1)' \
+    'check_num("--x", "NaN", 0, 1)' \
+    'check_num("--x", "inf", 0)' \
+    'check_num("--x", "-inf", 0)' \
+    'check_num("--x", -0.1, 0, 1)' \
+    'check_num("--x", 0, 0, 1, 1)' \
+    'check_num("--x", 1.01, 0, 1)'
+  do
+    run perl "$I" -MSnippy::Validate=check_num -e "$expr"
+    [ "$status" -ne 0 ]
+  done
+
+  # Boundary values pass
+  run perl "$I" -MSnippy::Validate=check_num -e 'check_num("--x", 0, 0, 1); check_num("--x", 1, 0, 1, 1); check_num("--x", 0.5, 0, 1, 1)'
+  [ "$status" -eq 0 ]
+}
+
+@test "Snippy::Validate check_prefix rejects empty, dots, slashes, spaces, and shell chars" {
+  local I="-I$REPO_DIR/perl5"
+  for expr in \
+    'check_prefix("--p", "", 1)' \
+    'check_prefix("--p", undef, 1)' \
+    'check_prefix("--p", ".", 1)' \
+    'check_prefix("--p", "..", 1)' \
+    'check_prefix("--p", "a/b", 1)' \
+    'check_prefix("--p", "bad name", 0)' \
+    'check_prefix("--p", "a;rm", 0)' \
+    'check_prefix("--p", "a\$b", 0)' \
+    'check_prefix("--p", "a*b", 0)' \
+    'check_prefix("--p", "a'\''b", 0)'
+  do
+    run perl "$I" -MSnippy::Validate=check_prefix -e "$expr"
+    [ "$status" -ne 0 ]
+  done
+
+  # Valid prefixes pass (including slash when no_slash=0)
+  run perl "$I" -MSnippy::Validate=check_prefix -e 'check_prefix("--p", "snps_1.2-a", 1); check_prefix("--p", "/tmp/core", 0)'
+  [ "$status" -eq 0 ]
+}
+
+@test "Snippy::Validate check_char rejects empty, undef, and multi-character strings" {
+  local I="-I$REPO_DIR/perl5"
+  for expr in \
+    'check_char("--c", undef)' \
+    'check_char("--c", "")' \
+    'check_char("--c", "NN")'
+  do
+    run perl "$I" -MSnippy::Validate=check_char -e "$expr"
+    [ "$status" -ne 0 ]
+  done
+
+  run perl "$I" -MSnippy::Validate=check_char -e 'check_char("--c", "N"); check_char("--c", "-")'
+  [ "$status" -eq 0 ]
+}
+
+@test "Snippy::Validate check_dir rejects missing, non-dir, and read-only directories" {
+  local I="-I$REPO_DIR/perl5"
+  run perl "$I" -MSnippy::Validate=check_dir -e 'check_dir("--d", "", 0)'
+  [ "$status" -ne 0 ]
+
+  run perl "$I" -MSnippy::Validate=check_dir -e 'check_dir("--d", $ARGV[0], 0)' "$TEST_TMP/no_such_dir"
+  [ "$status" -ne 0 ]
+
+  run perl "$I" -MSnippy::Validate=check_dir -e 'check_dir("--d", $ARGV[0], 0)' "$REF_FA"
+  [ "$status" -ne 0 ]
+
+  mkdir -p "$TEST_TMP/ro_dir"
+  chmod 0555 "$TEST_TMP/ro_dir"
+  run perl "$I" -MSnippy::Validate=check_dir -e 'check_dir("--d", $ARGV[0], 1)' "$TEST_TMP/ro_dir"
+  chmod 0755 "$TEST_TMP/ro_dir"
+  # Skip assertion only if running as root where -w is still true
+  if [ "$(id -u)" -ne 0 ]; then
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"not writable"* ]]
+  fi
+}
+
+@test "Snippy::Validate check_file and detect_format reject bad paths and mismatched formats" {
+  local I="-I$REPO_DIR/perl5"
+  run perl "$I" -MSnippy::Validate=check_file -e 'check_file("--f", "")'
+  [ "$status" -ne 0 ]
+
+  run perl "$I" -MSnippy::Validate=check_file -e 'check_file("--f", $ARGV[0])' "$TEST_TMP/missing.fq"
+  [ "$status" -ne 0 ]
+
+  run perl "$I" -MSnippy::Validate=check_file -e 'check_file("--f", $ARGV[0])' "$TEST_TMP"
+  [ "$status" -ne 0 ]
+
+  printf "not a genomics file\n" > "$TEST_TMP/junk.txt"
+  run perl "$I" -MSnippy::Validate=check_file -e 'check_file("--f", $ARGV[0], "fasta", "fastq")' "$TEST_TMP/junk.txt"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"unknown"* ]]
+
+  # Mismatched valid formats
+  run perl "$I" -MSnippy::Validate=check_file -e 'check_file("--f", $ARGV[0], "fastq")' "$REF_FA"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"expected FASTQ"* ]]
+
+  run perl "$I" -MSnippy::Validate=check_file -e 'check_file("--f", $ARGV[0], "vcf")' "$TEST_TMP/R1.fq"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"expected VCF"* ]]
+
+  # Valid format detection including gzipped files and GenBank
+  gzip -c "$TEST_TMP/R1.fq" > "$TEST_TMP/R1_v.fq.gz"
+  run perl "$I" -MSnippy::Validate=check_file -e '
+    my($f1, $z1) = check_file("--a", $ARGV[0], "fasta");   die "fa"  unless $f1 eq "fasta"   && !$z1;
+    my($f2, $z2) = check_file("--b", $ARGV[1], "genbank"); die "gbk" unless $f2 eq "genbank" && !$z2;
+    my($f3, $z3) = check_file("--c", $ARGV[2], "fastq");   die "fqz" unless $f3 eq "fastq"   && $z3;
+  ' "$REF_FA" "$REF_GBK" "$TEST_TMP/R1_v.fq.gz"
+  [ "$status" -eq 0 ]
+}
+
+@test "helper scripts reject bad inputs via Snippy::Validate" {
+  # snippy-core
+  run snippy-core --fuzzy 0 --ref "$REF_FA" "$TEST_TMP/missing_dir"
+  [ "$status" -ne 0 ]
+  run snippy-core --fuzzy 1.1 --ref "$REF_FA" "$TEST_TMP/missing_dir"
+  [ "$status" -ne 0 ]
+  run snippy-core --gap-char ab --ref "$REF_FA" "$TEST_TMP/missing_dir"
+  [ "$status" -ne 0 ]
+  run snippy-core --mask-char "" --ref "$REF_FA" "$TEST_TMP/missing_dir"
+  [ "$status" -ne 0 ]
+  run snippy-core --mask "$TEST_TMP/no_such.bed" --ref "$REF_FA" "$TEST_TMP/missing_dir"
+  [ "$status" -ne 0 ]
+
+  # snippy-vcf_to_tab
+  run snippy-vcf_to_tab --ref "$REF_FA" --vcf "$TEST_TMP/R1.fq"
+  [ "$status" -ne 0 ]
+  run snippy-vcf_to_tab --ref "$TEST_TMP/R1.fq" --vcf "$TEST_TMP/no_such.vcf"
+  [ "$status" -ne 0 ]
+  run snippy-vcf_to_tab --ref "$REF_FA" --vcf "$TEST_TMP/no_such.vcf" --gff "$TEST_TMP/no_such.gff"
+  [ "$status" -ne 0 ]
+
+  # snippy-vcf_report
+  run snippy-vcf_report --cpus 1 --vcf "$TEST_TMP/R1.fq" --ref "$REF_FA" --bam "$REF_FA"
+  [ "$status" -ne 0 ]
+  run snippy-vcf_report --cpus 1 --vcf "$TEST_TMP/no_such.vcf" --ref "$REF_FA" --bam "$REF_FA"
+  [ "$status" -ne 0 ]
+
+  # snippy-clean_full_aln
+  run snippy-clean_full_aln --to NN "$REF_FA"
+  [ "$status" -ne 0 ]
+  run snippy-clean_full_aln --to "" "$REF_FA"
+  [ "$status" -ne 0 ]
+}
+
 # =====================================================================
 # 3. Core input modes: PE, --nosv, 0-SV, --se, --peil, --long, --asm, --ctgs, --bam (BAM+CRAM)
 # =====================================================================
