@@ -5,6 +5,7 @@ use FindBin;
 use lib "$FindBin::RealBin/../perl5";
 ###LINE_FOR_BREW_CONDA###
 use Snippy::Version;
+use Snippy::Validate qw(check_file);
 use Bio::Tools::GFF;
 use Bio::SeqIO;
 use Fatal;
@@ -27,8 +28,9 @@ if ($auto) {
   $gff ||= 'reference/ref.gff';
 }
 
-$vcf or die "need --vcf <snps.vcf>";
-$ref or die "need --ref <ref.fa>";
+check_file('--vcf', $vcf, 'vcf');
+check_file('--ref', $ref, 'fasta');
+check_file('--gff', $gff) if $gff;
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # Create an index of seq:pos => feature

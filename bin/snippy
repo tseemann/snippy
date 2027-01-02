@@ -7,6 +7,8 @@ use FindBin;
 use lib "$FindBin::RealBin/../perl5";
 ###LINE_FOR_BREW_CONDA###
 use Snippy::Version;
+use Snippy::Validate qw(detect_format check_file check_dir check_int check_num check_prefix);
+local $Snippy::Validate::ON_ERROR = \&err;
 use List::Util qw(min max sum);
 use Time::Piece;
 use Time::Seconds;
@@ -69,7 +71,7 @@ $ENV{PATH} = "$BINDIR:".$ENV{'PATH'};
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
 # check for needed exes
 
-my @req_exe = qw(bwa minimap2 paftools.js bcftools samtools java snpEff samclip seqtk
+my @req_exe = qw(bwa minimap2 paftools.js bcftools samtools htsfile java snpEff samclip seqtk
                  fastp parallel freebayes freebayes-parallel fasta_generate_regions.py
                  delly vcfstreamsort vcfuniq vcffirstheader gzip
                  snippy-vcf_to_tab snippy-vcf_report snippy-fasta_to_bed);
@@ -111,20 +113,18 @@ if ($check) {
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
 # type check parameters
 
-$prefix or err("Please provide a non-empty --prefix");
-$prefix =~ m{/} and err("File --prefix can not have slash '/' in it.");
+check_prefix('--prefix', $prefix, 1);
 
-$reference or err("Please supply a reference FASTA or GenBank file with --reference");
--r $reference or err("Invalid --reference filename");
+my($ref_fmt, $ref_gz) = check_file('--reference', $reference, 'fasta', 'genbank', 'embl');
+$ref_gz and err("Reference '$reference' must be uncompressed FASTA or GenBank (not gzipped)");
 $reference = abs_path($reference);
 msg("Using reference: $reference");
-my $ref_fmt = guess_format($reference) or err("Could not guess format '$reference'");
 msg("Treating reference as '$ref_fmt' format.");
 
 $targets and err("Option --targets has been removed in Snippy 5.7; filter snps.vcf afterwards instead, e.g. 'bcftools view -T regions.bed snps.vcf > filtered.vcf'");
 
-$cpus > 0 or err("Invalid --cpus $cpus");
-$ram > 0 or err("Invalid --ram $ram");
+check_int('--cpus', $cpus, 1);
+check_int('--ram', $ram, 1);
 msg("Will use $cpus CPU cores.");
 
 my $n_inputs = 0;
@@ -142,34 +142,42 @@ $n_inputs > 1
 ($pe1 xor $pe2)
   and err("Both --R1 and --R2 must be specified for paired-end reads");
 
-($subsample > 0 && $subsample <= 1) or err("Option --subsample $subsample must be between 0 and 1");
+check_num('--subsample', $subsample, 0, 1, 1);
 ($subsample < 1 && ($bam || $ctgs || $asm)) and err("Option --subsample can not be used with --bam, --ctgs, or --asm");
 ($asm && ($report || $unmapped)) and err("Options --report and --unmapped can not be used with --asm (no BAM produced)");
 
-$maxsoft >= 0 or err("--maxsoft must be a non-negative integer");
-$mapqual >= 0 or err("--mapqual must be a non-negative integer");
-$basequal >= 0 or err("--basequal must be a non-negative integer");
-$minqual >= 0 or err("--minqual must be >= 0");
-$mincov >= 0 or err("--mincov must be >= 0");
-($minfrac >= 0 && $minfrac <= 1) or err("--minfrac $minfrac must be between 0 and 1");
+check_int('--maxsoft',  $maxsoft,  0);
+check_int('--mapqual',  $mapqual,  0, 255);
+check_int('--basequal', $basequal, 0);
+check_num('--minqual',  $minqual,  0);
+check_int('--mincov',   $mincov,   0);
+check_num('--minfrac',  $minfrac,  0, 1);
 
 my @reads;
 if ($bam) {
+  check_file('--bam', $bam, 'bam', 'cram', 'sam');
   $bam = abs_path($bam);
-  -r $bam or err("Can not read BAM '$bam'");
   msg("Using BAM file '$bam' instead of aligning reads.");
 }
 else {
-  for my $readfn ($pe1, $pe2, $se, $peil, $ctgs, $asm, $long) {
+  for my $pair (
+    ['--R1',   $pe1,  'fastq'],
+    ['--R2',   $pe2,  'fastq'],
+    ['--se',   $se,   'fastq'],
+    ['--peil', $peil, 'fastq'],
+    ['--long', $long, 'fastq'],
+    ['--ctgs', $ctgs, 'fasta'],
+    ['--asm',  $asm,  'fasta'],
+  ) {
+    my($opt, $readfn, $want_fmt) = @$pair;
     next unless $readfn;
-    -r $readfn or err("Can not read sequence file: $readfn");
+    check_file($opt, $readfn, $want_fmt);
     push @reads, abs_path($readfn);
   }
   msg("Using read file: $_") for @reads;
 }
 
-$tmpdir or err("Please provide a valid --tmpdir");
--d $tmpdir or err("--tmpdir '$tmpdir' is not a directory");
+check_dir('--tmpdir', $tmpdir, 1);
 $tmpdir = abs_path($tmpdir);
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
@@ -354,10 +362,6 @@ unless ($rgid) {
 }
 $rgid =~ s/[^\w.-]/_/g;
 msg($asm ? "Using sample ID: $rgid" : "Using BAM RG (Read Group) ID: $rgid");
-
-if (($pe1 || $se || $peil || $long) && is_fasta_reads($reads[0])) {
-  err("Input reads appear to be FASTA (no base quality scores). Use FASTQ for --R1/--R2, --se, --peil, --long, or use --asm/--ctgs for assemblies.");
-}
 
 my $do_trim = !$notrim && !$long && !$asm && !$ctgs && !$bam;
 
@@ -970,36 +974,6 @@ sub save_fasta_hash {
     );
   }
   return $hash;
-}
-
-#----------------------------------------------------------------------
-
-sub guess_format {
-  my($fname) = @_;
-  open FH, '<', $fname or return;
-  my($line) = <FH>;
-  $line or return;
-  close FH;
-  return 'genbank' if $line =~ m/^LOCUS/;
-  return 'embl' if $line =~ m/^ID\s+/;
-  return 'fasta' if $line =~ m/^\s*>/;
-  return;
-}
-
-#----------------------------------------------------------------------
-
-sub is_fasta_reads {
-  my($fname) = @_;
-  my $fh;
-  if ($fname =~ m/\.gz$/i) {
-    open $fh, '-|', 'gzip', '-dc', $fname or return 0;
-  }
-  else {
-    open $fh, '<', $fname or return 0;
-  }
-  my $line = <$fh>;
-  close $fh;
-  return (defined $line && $line =~ m/^>/) ? 1 : 0;
 }
 
 #----------------------------------------------------------------------

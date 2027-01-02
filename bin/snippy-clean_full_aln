@@ -5,6 +5,8 @@ use FindBin;
 use lib "$FindBin::RealBin/../perl5";
 ###LINE_FOR_BREW_CONDA###
 use Snippy::Version;
+use Snippy::Validate qw(check_char);
+local $Snippy::Validate::ON_ERROR = \&err;
 use Bio::SeqIO;
 use File::Basename;
 
@@ -22,7 +24,7 @@ my(@Options, $debug);
 my $to = 'N';
 setOptions();
 
-length($to)==1 or err("--to must be a single character, not '$to'");
+check_char('--to', $to);
 
 my $in  = Bio::SeqIO->new(-fh=>\*ARGV,   -format=>'fasta', -alphabet=>'dna');
 my $out = Bio::SeqIO->new(-fh=>\*STDOUT, -format=>'fasta', -alphabet=>'dna');

@@ -5,6 +5,7 @@ use FindBin;
 use lib "$FindBin::RealBin/../perl5";
 ###LINE_FOR_BREW_CONDA###
 use Snippy::Version;
+use Snippy::Validate qw(check_file check_int);
 use List::Util qw(max);
 use File::Temp;
 use Fatal;
@@ -27,9 +28,10 @@ if ($auto) {
   $bam ||= 'snps.bam';
 }
 
-$vcf or die "need --vcf <snps.vcf>";
-$ref or die "need --ref <ref.fa>";
-$bam or die "need --bam <aln.bam>";
+check_int('--cpus', $cpus, 1);
+check_file('--vcf', $vcf, 'vcf', 'bcf');
+check_file('--ref', $ref, 'fasta');
+check_file('--bam', $bam, 'bam', 'cram', 'sam');
 
 my $opt = $html ? '-d H' : '-d T';
 

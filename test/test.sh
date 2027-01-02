@@ -208,6 +208,34 @@ teardown_file() {
 
   run snippy --minqual -1 --outdir "$TEST_TMP/e12" --ref "$REF_FA" --asm "$TEST_TMP/mut.fa"
   [ "$status" -ne 0 ]
+
+  run snippy --mapqual 256 --outdir "$TEST_TMP/e13" --ref "$REF_FA" --asm "$TEST_TMP/mut.fa"
+  [ "$status" -ne 0 ]
+
+  run snippy --prefix "bad name" --outdir "$TEST_TMP/e14" --ref "$REF_FA" --asm "$TEST_TMP/mut.fa"
+  [ "$status" -ne 0 ]
+
+  run snippy --outdir "$TEST_TMP/e15" --ref "$REF_FA" --asm "$TEST_TMP/R1.fq"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"expected FASTA"* ]]
+
+  run snippy --outdir "$TEST_TMP/e16" --ref "$REF_FA" --bam "$TEST_TMP/R1.fq"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"expected BAM"* ]]
+
+  gzip -c "$REF_FA" > "$TEST_TMP/ref.fa.gz"
+  run snippy --outdir "$TEST_TMP/e17" --ref "$TEST_TMP/ref.fa.gz" --asm "$TEST_TMP/mut.fa"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"uncompressed"* ]]
+
+  run snippy-core --maxhap 0 --ref "$REF_FA" "$TEST_TMP/asm"
+  [ "$status" -ne 0 ]
+
+  run snippy-core --inprefix "a/b" --ref "$REF_FA" "$TEST_TMP/asm"
+  [ "$status" -ne 0 ]
+
+  run snippy-vcf_report --cpus 0 --vcf "$TEST_TMP/asm/snps.vcf" --ref "$REF_FA" --bam "$TEST_TMP/pe/snps.bam"
+  [ "$status" -ne 0 ]
 }
 
 # =====================================================================

@@ -5,6 +5,8 @@ use FindBin;
 use lib "$FindBin::RealBin/../perl5";
 ###LINE_FOR_BREW_CONDA###
 use Snippy::Version;
+use Snippy::Validate qw(check_file check_int check_num check_prefix check_char);
+local $Snippy::Validate::ON_ERROR = \&err;
 use Bio::SeqIO;
 use List::Util qw(sum max);
 use Fatal;
@@ -56,7 +58,7 @@ msg("Obtained from $URL");
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # check for needed exes
 
-for my $exe (qw(any2fasta samtools minimap2 bedtools coresnpfilter)) {
+for my $exe (qw(any2fasta samtools htsfile minimap2 bedtools coresnpfilter)) {
   my($which) = qx(which $exe 2> /dev/null);
   $which or err("Can not find required '$exe' in PATH");
   chomp $which;
@@ -71,19 +73,14 @@ if ($check) {
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # check command line parameters
 
-$fasta or err("Please provide --ref FASTA/GENBANK");
--r $fasta or err("Can't open --ref $fasta");
-
-err("Can't read --mask $bed") if $bed and $bed ne 'auto' and ! -f $bed;
-
-($fuzzy > 0 && $fuzzy <= 1) or err("--fuzzy must be > 0 and <= 1, not '$fuzzy'");
-
-length($gap_char)==1 or err("--gap-char must be a single character");
-#length($pad_char)==1 or err("--pad-char must be a single character");
-length($mask_char)==1 or err("--mask-char must be a single character");
-
-$in_prefix or err("Please provide --inprefix");
-$out_prefix or err("Please provide --prefix");
+check_file('--ref', $fasta, 'fasta', 'genbank', 'embl');
+check_file('--mask', $bed) if $bed and $bed ne 'auto';
+check_num('--fuzzy', $fuzzy, 0, 1, 1);
+check_int('--maxhap', $maxhap, 1);
+check_char('--gap-char', $gap_char);
+check_char('--mask-char', $mask_char);
+check_prefix('--inprefix', $in_prefix, 1);
+check_prefix('--prefix', $out_prefix, 0);
 @ARGV or err("Please provide at least one Snippy output folder");
 
 $noref and wrn("$EXE $VERSION does not support the --noref option; ignoring.");
