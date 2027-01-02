@@ -200,6 +200,16 @@ The key parameters under user control are:
 * `--minfrac` - the minimum quality-weighted proportion `QA/(QA+QR)` of reads supporting the variant (default=0.9, 0=OFF)
 * `--minqual` - the minimum VCF variant call "quality" (default=30)
 
+In v5, `--minfrac` uses the base-quality-weighted allele fraction `QA/(QA+QR)`
+(where `QA` and `QR` are Freebayes's sums of base qualities supporting the
+alternate and reference alleles, respectively) rather than raw read counts
+(`AO/DP`). Weighting by base quality downweights low-quality sequencing errors
+and behaves consistently across both SNPs and indels. Because Freebayes is run
+diploid (`-p 2`) to detect mixtures, any `0/1` site that passes
+`QA/(QA+QR) >= --minfrac` and `QUAL >= --minqual` is rescued as a haploid
+(`1/1`) variant call, while sites below `--minfrac` or `--minqual` are masked
+as `n` in `snps.aligned.fa`.
+
 ## Looking at variants in detail with `snippy-vcf_report`
 
 If you run Snippy with the `--report` option it will automatically run
