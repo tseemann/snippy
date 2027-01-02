@@ -6,20 +6,21 @@ use lib "$FindBin::RealBin/../perl5";
 ###LINE_FOR_BREW_CONDA###
 use Snippy::Version;
 use Snippy::Validate qw(check_file check_int);
-use List::Util qw(max);
+use List::Util qw(max min);
+use Scalar::Util qw(looks_like_number);
+use File::Spec;
 use File::Temp;
-use Fatal;
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # Globals
 
 my $VERSION = Snippy::Version->version;
 my $EXE = $FindBin::RealScript;
-my $DIVIDER = '~'x80;
+
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 # Options
 
-my(@Options, $debug, $cpus, $auto, $vcf, $ref, $bam, $html);
+my(@Options, $debug, $cpus, $width, $auto, $vcf, $ref, $bam, $html);
 setOptions();
 
 if ($auto) {
@@ -28,47 +29,688 @@ if ($auto) {
   $bam ||= 'snps.bam';
 }
 
-check_int('--cpus', $cpus, 1);
-check_file('--vcf', $vcf, 'vcf', 'bcf');
+check_int('--cpus',  $cpus,  1);
+check_int('--width', $width, 20);
+my $vcf_fmt = check_file('--vcf', $vcf, 'vcf', 'bcf');
 check_file('--ref', $ref, 'fasta');
-check_file('--bam', $bam, 'bam', 'cram', 'sam');
+my $bam_fmt = check_file('--bam', $bam, 'bam', 'cram', 'sam');
 
-my $opt = $html ? '-d H' : '-d T';
+for my $exe (qw(samtools bcftools)) {
+  check_exe($exe);
+}
+check_index_files($bam, $bam_fmt, $ref);
+
+my $DIVIDER = '~' x $width;
+my $HALF_W  = int($width / 2);
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
-# Main
+# Parse VCF/BCF records via bcftools (handles .vcf, .vcf.gz, and .bcf)
 
-my $cmdfile = File::Temp->new(UNLINK=>1);
-my $count=0;
-
+dbg("Parsing ($vcf_fmt): $vcf");
 print STDERR "Parsing: $vcf\n";
-open VCF, '<', $vcf;
-while (<VCF>) {
-  next if m/^#/;
-  chomp;
 
-  # [VCF] CHROM POS ID REF ALT QUAL FILTER INFO FORMAT unknown
-  my($chr,$pos,undef,$refb,$alt,$qual,$filter,$info) = split m/\t/;
-
-  my $DP   = $info =~ m/DP=(\d+)/   ? $1 : '?';
-  my $TYPE = $info =~ m/TYPE=(\w+)/ ? $1 : '?';
-
-  $count++;
-  my $desc = "$chr:$pos $TYPE $refb=>$alt DP=$DP Q=$qual [$count]";
-  my $begin = max(1, $pos-40); # put our SNP in the centre of the screen
-
-  (my $qdesc = $desc) =~ s/'/'\\''/g;
-  my $fmt = $html ? "<PRE>\\n%s\\n>%s\\n</PRE>\\n" : "\\n%s\\n>%s\\n";
-  my $cmd = "printf '$fmt' '$DIVIDER' '$qdesc' && samtools tview -p \Q$chr:$begin\E $opt \Q$bam\E \Q$ref\E";
-  print $cmdfile $cmd,"\n";
+my @vars;
+open my $vcf_fh, '-|', 'bcftools', 'view', '-H', $vcf
+  or err("Could not run bcftools view on '$vcf': $!");
+while (my $line = <$vcf_fh>) {
+  next if $line =~ m/^#/;
+  chomp $line;
+  next unless length $line;
+  push @vars, parse_vcf_line($line, scalar(@vars) + 1);
 }
-close VCF;
-$cmdfile->flush();
+close $vcf_fh
+  or err("bcftools view failed while reading '$vcf' (exit " . ($? >> 8) . ")");
 
-my $cmdfile_name = $cmdfile->filename;
-my $cmd = "parallel -j $cpus -k -a \Q$cmdfile_name\E";
-print STDERR "Running: $cmd\n";
-system($cmd)==0 or die "Could not run: $cmd";
+my $nvars = scalar @vars;
+dbg("Loaded $nvars variant(s), cpus=$cpus, width=$width, html=$html");
+
+# . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+# Preamble / zero-variant handling
+
+if ($html) {
+  print html_header($nvars);
+  if ($nvars == 0) {
+    print "<p class=\"empty\">No variants found in <code>", esc_html($vcf), "</code>.</p>\n";
+    print html_footer();
+    exit(0);
+  }
+  print html_summary_table(\@vars);
+}
+else {
+  print "# $EXE $VERSION\n",
+        "# VCF: $vcf ($nvars variant" . ($nvars == 1 ? '' : 's') . ")\n",
+        "# BAM: $bam\n",
+        "# REF: $ref\n",
+        "# WIDTH: $width\n";
+  if ($nvars == 0) {
+    print "# No variants found in $vcf\n";
+    exit(0);
+  }
+}
+
+# . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
+# Render per-variant alignment blocks (ordered, optionally parallel)
+
+my $nworkers = min($cpus, $nvars);
+if ($nworkers <= 1) {
+  for my $v (@vars) {
+    print render_variant($v);
+  }
+}
+else {
+  my $tmpdir = File::Temp->newdir("$EXE.$$.XXXXXX", TMPDIR => 1, CLEANUP => 1);
+  my @batches = map { [] } (0 .. $nworkers - 1);
+  for my $i (0 .. $#vars) {
+    push @{ $batches[$i % $nworkers] }, $i;
+  }
+
+  my @pids;
+  my @part_files;
+  for my $w (0 .. $nworkers - 1) {
+    next unless @{ $batches[$w] };
+    my $part = File::Spec->catfile($tmpdir->dirname, "part.$w");
+    push @part_files, $part;
+    my $pid = fork();
+    defined $pid or err("fork() failed: $!");
+    if ($pid == 0) {
+      eval {
+        open my $ofh, '>', $part or die "Could not open '$part': $!\n";
+        for my $idx (@{ $batches[$w] }) {
+          my $v = $vars[$idx];
+          print $ofh "<!--IDX:$idx-->\n", render_variant($v), "\n<!--END:$idx-->\n";
+        }
+        close $ofh or die "Could not close '$part': $!\n";
+      };
+      if ($@) {
+        print STDERR "ERROR: worker $w: $@";
+        exit(1);
+      }
+      exit(0);
+    }
+    push @pids, $pid;
+  }
+
+  my $failed = 0;
+  for my $pid (@pids) {
+    waitpid($pid, 0);
+    if ($? != 0) {
+      $failed++;
+    }
+  }
+  err("$failed worker process(es) failed while running samtools tview") if $failed;
+
+  # Reassemble blocks in original VCF order (avoid holding all blocks in RAM at once)
+  my @fhs;
+  my @next_idx;
+  for my $part (@part_files) {
+    open my $fh, '<', $part or err("Could not read '$part': $!");
+    push @fhs, $fh;
+    push @next_idx, read_next_idx($fh);
+  }
+
+  for my $target (0 .. $#vars) {
+    my $found = 0;
+    for my $w (0 .. $#fhs) {
+      if (defined $next_idx[$w] && $next_idx[$w] == $target) {
+        my $fh = $fhs[$w];
+        my $end_mark = "<!--END:$target-->\n";
+        my $buf = '';
+        while (my $line = <$fh>) {
+          last if $line eq $end_mark;
+          $buf .= $line;
+        }
+        chomp $buf;
+        print $buf;
+        $next_idx[$w] = read_next_idx($fh);
+        $found = 1;
+        last;
+      }
+    }
+    err("Internal error: missing rendered block for variant index $target") unless $found;
+  }
+  close $_ for @fhs;
+}
+
+if ($html) {
+  print html_footer();
+}
+
+#----------------------------------------------------------------------
+sub read_next_idx {
+  my($fh) = @_;
+  while (my $line = <$fh>) {
+    if ($line =~ m/^<!--IDX:(\d+)-->$/) {
+      return $1;
+    }
+  }
+  return undef;
+}
+
+#----------------------------------------------------------------------
+sub parse_vcf_line {
+  my($line, $count) = @_;
+  my($chr, $pos, undef, $refb, $alt, $qual, $filter, $info, $format, $sample) = split m/\t/, $line;
+
+  $info   = '' unless defined $info   && $info   ne '.';
+  $format = '' unless defined $format && $format ne '.';
+  $sample = '' unless defined $sample && $sample ne '.';
+  $filter = '' unless defined $filter;
+
+  my $tag  = vcf_tags_to_hash($info);
+  my $ftag = {};
+  if (length $format && length $sample) {
+    my @fk = split m/:/, $format;
+    my @fv = split m/:/, $sample;
+    for my $i (0 .. $#fk) {
+      $ftag->{$fk[$i]} = $fv[$i] if defined $fv[$i];
+    }
+  }
+
+  my $type = (defined $tag->{TYPE} && length $tag->{TYPE}) ? $tag->{TYPE} : '?';
+  my $dp   = defined $tag->{DP} ? $tag->{DP} : (defined $ftag->{DP} ? $ftag->{DP} : '?');
+  my $ro   = defined $tag->{RO} ? $tag->{RO} : $ftag->{RO};
+  my $ao   = defined $tag->{AO} ? $tag->{AO} : $ftag->{AO};
+  my $qa   = defined $tag->{QA} ? $tag->{QA} : $ftag->{QA};
+  my $qr   = defined $tag->{QR} ? $tag->{QR} : $ftag->{QR};
+
+  my $af = '';
+  my $af_src = '';
+  my $qa_sum = sum_csv_nums($qa);
+  my $qr_num = first_num($qr);
+  if (defined $qa_sum && defined $qr_num && ($qa_sum + $qr_num) > 0) {
+    $af = sprintf('%.2f', $qa_sum / ($qa_sum + $qr_num));
+    $af_src = 'QA/(QA+QR)';
+  }
+  else {
+    my $ao_sum = sum_csv_nums($ao);
+    my $ro_num = first_num($ro);
+    if (defined $ao_sum && defined $ro_num && ($ao_sum + $ro_num) > 0) {
+      $af = sprintf('%.2f', $ao_sum / ($ao_sum + $ro_num));
+      $af_src = 'AO/(AO+RO)';
+    }
+  }
+
+  my $strand = '';
+  my $strand_html = '';
+  if (defined $tag->{SRF} || defined $tag->{SRR} || defined $tag->{SAF} || defined $tag->{SAR}) {
+    my $srf = $tag->{SRF} // '?';
+    my $srr = $tag->{SRR} // '?';
+    my $saf = $tag->{SAF} // '?';
+    my $sar = $tag->{SAR} // '?';
+    $strand = "R:$srf/$srr,A:$saf/$sar";
+    $strand_html = "R:$srf/$srr | A:$saf/$sar";
+  }
+
+  my $qfmt = (defined $qual && looks_like_number($qual)) ? sprintf('%.1f', $qual) : ($qual // '.');
+  my $ann  = format_ann($tag->{ANN});
+
+  my @desc = ("$chr:$pos", $type, "$refb=>$alt", "DP=$dp");
+  push @desc, "RO=$ro" if defined $ro && $ro ne '' && $ro ne '.';
+  push @desc, "AO=$ao" if defined $ao && $ao ne '' && $ao ne '.';
+  push @desc, "AF=$af" if length $af;
+  push @desc, "STRAND=$strand" if length $strand;
+  push @desc, "Q=$qfmt";
+  push @desc, "FILTER=$filter" if length $filter && $filter ne '.';
+  push @desc, $ann if length $ann;
+  push @desc, "[$count]";
+
+  return {
+    id          => $count,
+    chr         => $chr,
+    pos         => $pos,
+    ref         => $refb,
+    alt         => $alt,
+    type        => $type,
+    dp          => $dp,
+    ro          => (defined $ro && $ro ne '.' ? $ro : ''),
+    ao          => (defined $ao && $ao ne '.' ? $ao : ''),
+    af          => $af,
+    af_src      => $af_src,
+    strand      => $strand,
+    strand_html => $strand_html,
+    qual        => $qfmt,
+    filter      => ($filter ne '' ? $filter : '.'),
+    ann         => $ann,
+    desc        => join(' ', @desc),
+  };
+}
+
+#----------------------------------------------------------------------
+sub format_ann {
+  my($ann_str) = @_;
+  return '' unless defined $ann_str && length $ann_str;
+  my ($first) = split m/,/, $ann_str, 2;
+  return '' unless defined $first && length $first;
+  my @e = split m/\|/, $first;
+  my $effect = $e[1] // '';
+  my $gene   = (defined $e[3] && length $e[3]) ? $e[3] : ($e[4] // '');
+  my $hgvsc  = $e[9] // '';
+  my $hgvsp  = $e[10] // '';
+  my @parts = grep { length $_ } ($gene, $effect, $hgvsc, $hgvsp);
+  return join(' ', @parts);
+}
+
+#----------------------------------------------------------------------
+sub sum_csv_nums {
+  my($s) = @_;
+  return undef unless defined $s && length $s && $s ne '.';
+  my $sum = 0;
+  my $seen = 0;
+  for my $part (split m/,/, $s) {
+    return undef unless looks_like_number($part);
+    $sum += $part;
+    $seen++;
+  }
+  return $seen ? $sum : undef;
+}
+
+#----------------------------------------------------------------------
+sub first_num {
+  my($s) = @_;
+  return undef unless defined $s && length $s && $s ne '.';
+  my ($part) = split m/,/, $s, 2;
+  return (defined $part && looks_like_number($part)) ? $part : undef;
+}
+
+#----------------------------------------------------------------------
+sub vcf_tags_to_hash {
+  my($s) = @_;
+  my %tag;
+  return \%tag unless defined $s && length $s;
+  for my $p (split m/;/, $s) {
+    my($k, $v) = split m/=/, $p, 2;
+    $tag{$k} = $v if defined $k && length $k;
+  }
+  return \%tag;
+}
+
+#----------------------------------------------------------------------
+sub render_variant {
+  my($v) = @_;
+  my $chr   = $v->{chr};
+  my $pos   = $v->{pos};
+  my $begin = max(1, $pos - $HALF_W);
+
+  my @cmd = ('samtools', 'tview', '-d', 'T', '-w', $width, '-p', "$chr:$begin", $bam, $ref);
+  dbg("Running: @cmd");
+  open my $tv, '-|', @cmd
+    or die "Could not run samtools tview for $chr:$pos: $!\n";
+  my @lines = <$tv>;
+  close $tv
+    or die "samtools tview failed for $chr:$pos (exit " . ($? >> 8) . ")\n";
+  s/\r?\n$// for @lines;
+
+  my $vcols = find_variant_cols($lines[1], $begin, $pos, $v->{ref}, $v->{alt});
+
+  if ($html) {
+    return render_variant_html($v, \@lines, $vcols);
+  }
+  return render_variant_txt($v, \@lines, $vcols);
+}
+
+#----------------------------------------------------------------------
+# Map 1-based reference positions to display column indices on tview's
+# padded reference line (skipping '*' insertion pad columns).
+sub find_variant_cols {
+  my($refline, $begin, $pos, $refb, $alt) = @_;
+  my %cols;
+  return \%cols unless defined $refline && length $refline;
+
+  my $ref_start = $pos;
+  my $ref_end   = $pos + length($refb) - 1;
+  my $is_ins    = (length($alt) > length($refb));
+  my $cur_pos   = $begin;
+  my $len       = length($refline);
+  my $marked_start = 0;
+
+  for (my $i = 0; $i < $len; $i++) {
+    my $ch = substr($refline, $i, 1);
+    if ($ch eq '*') {
+      if ($is_ins && $marked_start && $cur_pos == $ref_start + 1) {
+        $cols{$i} = 1;
+      }
+      next;
+    }
+    last if $ch eq ' ';
+    if ($cur_pos >= $ref_start && $cur_pos <= $ref_end) {
+      $cols{$i} = 1;
+      $marked_start = 1 if $cur_pos == $ref_start;
+    }
+    $cur_pos++;
+    last if $cur_pos > $ref_end + ($is_ins ? 1 : 0);
+  }
+  return \%cols;
+}
+
+#----------------------------------------------------------------------
+sub render_variant_txt {
+  my($v, $lines, $vcols) = @_;
+  my $out = "\n$DIVIDER\n>$v->{desc}\n\n";
+
+  if (@$lines) {
+    $out .= $lines->[0] . "\n";
+    if (%$vcols) {
+      my $max_col = max(keys %$vcols);
+      my $ptr = '';
+      for my $i (0 .. $max_col) {
+        $ptr .= $vcols->{$i} ? 'v' : ' ';
+      }
+      $out .= $ptr . "\n";
+    }
+    for my $r (1 .. $#$lines) {
+      $out .= $lines->[$r] . "\n";
+    }
+  }
+  return $out;
+}
+
+#----------------------------------------------------------------------
+sub render_variant_html {
+  my($v, $lines, $vcols) = @_;
+  my $id = $v->{id};
+  my $loc = "$v->{chr}:$v->{pos}";
+  my $out = "<section class=\"variant\" id=\"v$id\">\n";
+  $out .= "<div class=\"vhead\">\n";
+  $out .= "  <div class=\"vtitle\"><strong>[$id] " . esc_html($loc) . "</strong> ";
+  $out .= "<span class=\"badge type\">" . esc_html($v->{type}) . "</span> ";
+  $out .= "<span class=\"allele\">" . esc_html(trunc_str($v->{ref}, 40)) . " &rarr; " . esc_html(trunc_str($v->{alt}, 40)) . "</span>";
+  $out .= "</div>\n";
+  $out .= "  <div class=\"vmeta\">";
+  $out .= "<span>DP=" . esc_html($v->{dp}) . "</span>";
+  $out .= "<span>RO=" . esc_html($v->{ro}) . "</span>" if length $v->{ro};
+  $out .= "<span>AO=" . esc_html($v->{ao}) . "</span>" if length $v->{ao};
+  $out .= "<span title=\"" . esc_html($v->{af_src}) . "\">AF=" . esc_html($v->{af}) . "</span>" if length $v->{af};
+  $out .= "<span>Strand=" . esc_html($v->{strand_html}) . "</span>" if length $v->{strand_html};
+  $out .= "<span>Q=" . esc_html($v->{qual}) . "</span>";
+  $out .= "<span class=\"badge filt\">" . esc_html($v->{filter}) . "</span>" if $v->{filter} ne '.';
+  $out .= "<a class=\"top\" href=\"#top\">&uarr; top</a>";
+  $out .= "</div>\n";
+  if (length $v->{ann}) {
+    $out .= "  <div class=\"vann\">" . esc_html($v->{ann}) . "</div>\n";
+  }
+  $out .= "</div>\n";
+
+  $out .= "<pre class=\"tview\">";
+  if (@$lines) {
+    $out .= "<span class=\"ruler\">" . esc_html($lines->[0]) . "</span>\n";
+    if (%$vcols) {
+      my $max_col = max(keys %$vcols);
+      my $ptr = '';
+      for my $i (0 .. $max_col) {
+        $ptr .= $vcols->{$i} ? '&#x25bc;' : ' ';
+      }
+      $out .= "<span class=\"ptr\">$ptr</span>\n";
+    }
+    for my $r (1 .. $#$lines) {
+      my $row_cls = $r == 1 ? 'ref' : ($r == 2 ? 'con' : 'read');
+      $out .= format_html_row($lines->[$r], $row_cls, $vcols) . "\n";
+    }
+  }
+  $out .= "</pre>\n</section>\n";
+  return $out;
+}
+
+#----------------------------------------------------------------------
+sub format_html_row {
+  my($line, $row_cls, $vcols) = @_;
+  my $len = length($line);
+  my $out = '';
+  my $cur_cls = undef;
+  my $buf = '';
+
+  for (my $i = 0; $i < $len; $i++) {
+    my $ch = substr($line, $i, 1);
+    my $cls = '';
+    if ($row_cls eq 'read') {
+      if ($ch eq '.' || $ch eq ',') {
+        $cls = 'm';
+      }
+      elsif ($ch eq '*') {
+        $cls = 'd';
+      }
+      elsif ($ch =~ m/^[Aa]$/) { $cls = 'bA'; }
+      elsif ($ch =~ m/^[Cc]$/) { $cls = 'bC'; }
+      elsif ($ch =~ m/^[Gg]$/) { $cls = 'bG'; }
+      elsif ($ch =~ m/^[Tt]$/) { $cls = 'bT'; }
+    }
+    elsif ($row_cls eq 'ref') {
+      $cls = 'ref';
+    }
+    elsif ($row_cls eq 'con') {
+      $cls = 'con';
+    }
+    if ($vcols->{$i}) {
+      $cls = length($cls) ? "$cls vcol" : 'vcol';
+    }
+
+    if (!defined $cur_cls) {
+      $cur_cls = $cls;
+      $buf = $ch;
+    }
+    elsif ($cls eq $cur_cls) {
+      $buf .= $ch;
+    }
+    else {
+      $out .= length($cur_cls)
+        ? "<span class=\"$cur_cls\">" . esc_html($buf) . "</span>"
+        : esc_html($buf);
+      $cur_cls = $cls;
+      $buf = $ch;
+    }
+  }
+  if (length $buf) {
+    $out .= length($cur_cls // '')
+      ? "<span class=\"$cur_cls\">" . esc_html($buf) . "</span>"
+      : esc_html($buf);
+  }
+  return $out;
+}
+
+#----------------------------------------------------------------------
+sub trunc_str {
+  my($s, $max) = @_;
+  return $s if length($s) <= $max;
+  return substr($s, 0, $max - 3) . '...';
+}
+
+#----------------------------------------------------------------------
+sub esc_html {
+  my($s) = @_;
+  $s = '' unless defined $s;
+  $s =~ s/&/&amp;/g;
+  $s =~ s/</&lt;/g;
+  $s =~ s/>/&gt;/g;
+  $s =~ s/"/&quot;/g;
+  return $s;
+}
+
+#----------------------------------------------------------------------
+sub html_header {
+  my($nvars) = @_;
+  my $evcf = esc_html($vcf);
+  my $ebam = esc_html($bam);
+  my $eref = esc_html($ref);
+  my $ever = esc_html("$EXE $VERSION");
+  return <<"HTML";
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$ever &mdash; $evcf</title>
+<style>
+  :root {
+    --bg: #f6f8fa; --card: #ffffff; --fg: #1f2328; --muted: #59636e;
+    --border: #d1d9e0; --accent: #0969da; --vbg: rgba(255, 212, 59, 0.28);
+    --tview-bg: #fbfcfd;
+  }
+  \@media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117; --card: #161b22; --fg: #e6edf3; --muted: #8b949e;
+      --border: #30363d; --accent: #58a6ff; --vbg: rgba(210, 153, 34, 0.28);
+      --tview-bg: #0b0f14;
+    }
+  }
+  body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--fg); margin: 0; padding: 1rem 1.5rem; }
+  header { border-bottom: 1px solid var(--border); padding-bottom: .75rem; margin-bottom: 1rem; }
+  h1 { font-size: 1.25rem; margin: 0 0 .4rem; }
+  .meta { display: flex; flex-wrap: wrap; gap: .5rem 1rem; font-size: .85rem; color: var(--muted); }
+  .meta code { color: var(--fg); }
+  #filter { margin: .75rem 0; padding: .35rem .6rem; width: min(26rem, 100%); font-size: .9rem;
+            border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--fg); }
+  .table-wrap { overflow-x: auto; background: var(--card); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 1.25rem; }
+  table { border-collapse: collapse; width: 100%; font-size: .83rem; }
+  th, td { padding: .38rem .55rem; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+  th { position: sticky; top: 0; background: var(--card); font-weight: 600; }
+  td.ann { white-space: normal; min-width: 12rem; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: rgba(9, 105, 218, 0.06); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .variant { background: var(--card); border: 1px solid var(--border); border-radius: 8px; margin-bottom: 1rem; overflow: hidden; }
+  .vhead { padding: .5rem .75rem; border-bottom: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: .35rem .75rem; align-items: baseline; font-size: .85rem; }
+  .vtitle { flex: 1 1 auto; }
+  .vmeta { display: flex; flex-wrap: wrap; gap: .25rem .65rem; color: var(--muted); align-items: center; }
+  .vann { flex-basis: 100%; color: var(--muted); font-size: .82rem; }
+  .badge { display: inline-block; padding: .1rem .4rem; border-radius: 4px; font-size: .75rem; border: 1px solid var(--border); }
+  .badge.type { font-weight: 600; }
+  .allele { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .83rem; }
+  .top { font-size: .8rem; margin-left: .25rem; }
+  pre.tview { margin: 0; padding: .6rem .75rem; background: var(--tview-bg); overflow-x: auto;
+              font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.25; }
+  .ruler { color: var(--muted); }
+  .ptr { color: #cf222e; font-weight: bold; }
+  .ref { font-weight: 600; }
+  .con { color: var(--muted); }
+  .m { color: var(--muted); opacity: .65; }
+  .d { color: #8250df; }
+  .bA { color: #1a7f37; font-weight: 600; }
+  .bC { color: #0969da; font-weight: 600; }
+  .bG { color: #9a6700; font-weight: 600; }
+  .bT { color: #cf222e; font-weight: 600; }
+  .vcol { background: var(--vbg); }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<header id="top">
+  <h1>$ever</h1>
+  <div class="meta">
+    <span>VCF: <code>$evcf</code> (<strong>$nvars</strong> variant@{[$nvars == 1 ? '' : 's']})</span>
+    <span>BAM: <code>$ebam</code></span>
+    <span>REF: <code>$eref</code></span>
+    <span>Width: <code>$width</code></span>
+  </div>
+</header>
+HTML
+}
+
+#----------------------------------------------------------------------
+sub html_summary_table {
+  my($vars) = @_;
+  my $out = "<input id=\"filter\" type=\"search\" placeholder=\"Filter variants (chrom, type, gene, effect, filter)...\" aria-label=\"Filter variants\">\n";
+  $out .= "<div class=\"table-wrap\">\n<table id=\"summary\">\n<thead><tr>";
+  $out .= "<th>#</th><th>Location</th><th>Type</th><th>Ref &rarr; Alt</th><th>DP</th>";
+  $out .= "<th>RO/AO</th><th>AF</th><th>Strand</th><th>Qual</th><th>Filter</th><th>Annotation</th>";
+  $out .= "</tr></thead>\n<tbody>\n";
+
+  for my $v (@$vars) {
+    my $id = $v->{id};
+    my $loc = "$v->{chr}:$v->{pos}";
+    my $roao = (length $v->{ro} || length $v->{ao})
+      ? (($v->{ro} ne '' ? $v->{ro} : '?') . '/' . ($v->{ao} ne '' ? $v->{ao} : '?'))
+      : '';
+    my $full_allele = "$v->{ref} => $v->{alt}";
+    my $disp_allele = trunc_str($v->{ref}, 20) . ' &rarr; ' . trunc_str($v->{alt}, 20);
+    my $af_cell = length $v->{af}
+      ? "<span title=\"" . esc_html($v->{af_src}) . "\">" . esc_html($v->{af}) . "</span>"
+      : '';
+
+    $out .= "<tr>";
+    $out .= "<td><a href=\"#v$id\">$id</a></td>";
+    $out .= "<td><a href=\"#v$id\">" . esc_html($loc) . "</a></td>";
+    $out .= "<td>" . esc_html($v->{type}) . "</td>";
+    $out .= "<td title=\"" . esc_html($full_allele) . "\"><code>$disp_allele</code></td>";
+    $out .= "<td>" . esc_html($v->{dp}) . "</td>";
+    $out .= "<td>" . esc_html($roao) . "</td>";
+    $out .= "<td>$af_cell</td>";
+    $out .= "<td>" . esc_html($v->{strand_html}) . "</td>";
+    $out .= "<td>" . esc_html($v->{qual}) . "</td>";
+    $out .= "<td>" . esc_html($v->{filter}) . "</td>";
+    $out .= "<td class=\"ann\">" . esc_html($v->{ann}) . "</td>";
+    $out .= "</tr>\n";
+  }
+
+  $out .= "</tbody>\n</table>\n</div>\n";
+  return $out;
+}
+
+#----------------------------------------------------------------------
+sub html_footer {
+  return <<'HTML';
+<script>
+(function() {
+  var inp = document.getElementById('filter');
+  var tbl = document.getElementById('summary');
+  if (!inp || !tbl) return;
+  var rows = tbl.tBodies[0].rows;
+  inp.addEventListener('input', function() {
+    var q = inp.value.toLowerCase().trim();
+    for (var i = 0; i < rows.length; i++) {
+      rows[i].style.display = (!q || rows[i].textContent.toLowerCase().indexOf(q) !== -1) ? '' : 'none';
+    }
+  });
+})();
+</script>
+</body>
+</html>
+HTML
+}
+
+#----------------------------------------------------------------------
+sub check_exe {
+  my($exe) = @_;
+  for my $dir (File::Spec->path()) {
+    my $path = File::Spec->catfile($dir, $exe);
+    return $path if -x $path && !-d $path;
+  }
+  err("Can not find required executable '$exe' in PATH");
+}
+
+#----------------------------------------------------------------------
+sub check_index_files {
+  my($bam, $bam_fmt, $ref) = @_;
+
+  my $fai = "$ref.fai";
+  (-r $fai) or err("FASTA index not found: '$fai' (run: samtools faidx $ref)");
+
+  if ($bam_fmt eq 'bam') {
+    (my $stem = $bam) =~ s/\.bam$//i;
+    my @cands = ("$bam.bai", "$stem.bai", "$bam.csi", "$stem.csi");
+    grep({ -r $_ } @cands)
+      or err("BAM index not found for '$bam' (run: samtools index $bam)");
+  }
+  elsif ($bam_fmt eq 'cram') {
+    (my $stem = $bam) =~ s/\.cram$//i;
+    my @cands = ("$bam.crai", "$stem.crai", "$bam.csi", "$stem.csi");
+    grep({ -r $_ } @cands)
+      or err("CRAM index not found for '$bam' (run: samtools index $bam)");
+  }
+  elsif ($bam_fmt eq 'sam') {
+    err("samtools tview requires an indexed BAM or CRAM file, got SAM: '$bam'");
+  }
+}
+
+#----------------------------------------------------------------------
+sub dbg {
+  print STDERR "DEBUG: @_\n" if $debug;
+}
+
+#----------------------------------------------------------------------
+sub err {
+  print STDERR "ERROR: @_\n";
+  exit(2);
+}
 
 #----------------------------------------------------------------------
 sub show_version {
@@ -88,10 +730,11 @@ sub setOptions {
     {OPT=>"debug!",    VAR=>\$debug,   DEFAULT=>0,  DESC=>"Output verbose debug info"},
     {OPT=>"auto!",     VAR=>\$auto,    DEFAULT=>0,  DESC=>"Autoset --vcf/bam/ref to snippy names"},
     {OPT=>"cpus=i",    VAR=>\$cpus,    DEFAULT=>1,  DESC=>"Number of parallel threads to use"},
-    {OPT=>"vcf=s",     VAR=>\$vcf,     DEFAULT=>'', DESC=>"VCF input file (raw)"},
-    {OPT=>"bam=s",     VAR=>\$bam,     DEFAULT=>'', DESC=>"BAM alignments (indexed)"},
+    {OPT=>"width=i",   VAR=>\$width,   DEFAULT=>80, DESC=>"Alignment display width in columns"},
+    {OPT=>"vcf=s",     VAR=>\$vcf,     DEFAULT=>'', DESC=>"VCF/BCF input file (plain or bgzipped)"},
+    {OPT=>"bam=s",     VAR=>\$bam,     DEFAULT=>'', DESC=>"BAM/CRAM alignments (indexed)"},
     {OPT=>"ref=s",     VAR=>\$ref,     DEFAULT=>'', DESC=>"FASTA reference (indexed)"},
-    {OPT=>"html!",     VAR=>\$html,    DEFAULT=>0 , DESC=>"Write a HTML report instead of TXT"},
+    {OPT=>"html!",     VAR=>\$html,    DEFAULT=>0,  DESC=>"Write a self-contained HTML report instead of TXT"},
   );
 
   (!@ARGV) && (usage(1));
@@ -133,5 +776,5 @@ sub usage {
   print "HOMEPAGE\n  https://github.com/tseemann/snippy\n";
   exit($exitcode);
 }
- 
+
 #----------------------------------------------------------------------

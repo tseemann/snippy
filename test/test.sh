@@ -601,6 +601,36 @@ teardown_file() {
   [ -f "$TEST_TMP/pe_opts/snps.unmapped_R1.fq.gz" ]
   [ -f "$TEST_TMP/pe_opts/snps.unmapped_R2.fq.gz" ]
   [ -s "$TEST_TMP/pe_opts/snps.report.txt" ]
+  grep -q "^# snippy-vcf_report " "$TEST_TMP/pe_opts/snps.report.txt"
+  grep -q "RO=" "$TEST_TMP/pe_opts/snps.report.txt"
+  grep -q "AF=" "$TEST_TMP/pe_opts/snps.report.txt"
+  grep -q "STRAND=" "$TEST_TMP/pe_opts/snps.report.txt"
+  grep -qE "^ +v+" "$TEST_TMP/pe_opts/snps.report.txt"
+}
+
+@test "snippy-vcf_report supports --html, --width, .vcf.gz, and empty VCF" {
+  local vcf="$TEST_TMP/pe_opts/snps.vcf"
+  local bam="$TEST_TMP/pe_opts/snps.bam"
+  local ref="$TEST_TMP/pe_opts/reference/ref.fa"
+  bcftools view -O z -o "$TEST_TMP/pe_opts.vcf.gz" "$vcf"
+  grep '^#' "$vcf" > "$TEST_TMP/empty.vcf"
+
+  run bash -c "snippy-vcf_report --cpus $CPUS --width 100 --vcf '$TEST_TMP/pe_opts.vcf.gz' --bam '$bam' --ref '$ref'"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"# WIDTH: 100"* ]]
+  [[ "$output" == *"RO="* ]]
+
+  run bash -c "snippy-vcf_report --html --cpus $CPUS --width 100 --vcf '$vcf' --bam '$bam' --ref '$ref'"
+  [ "$status" -eq 0 ]
+  [ "$(echo "$output" | grep -c '<!DOCTYPE html>')" -eq 1 ]
+  [[ "$output" == *'<table id="summary">'* ]]
+  [[ "$output" == *'<section class="variant" id="v1">'* ]]
+  [[ "$output" == *'title="QA/(QA+QR)"'* ]]
+  [[ "$output" == *'&#x25bc;'* ]]
+
+  run snippy-vcf_report --vcf "$TEST_TMP/empty.vcf" --bam "$bam" --ref "$ref"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"No variants found"* ]]
 }
 
 @test "snippy trims Illumina reads with fastp by default, supports --notrim, --fastpopt, --all-files" {

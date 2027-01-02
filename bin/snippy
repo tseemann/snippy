@@ -34,7 +34,7 @@ my $OPSYS = $^O;
 my $t0 = localtime;
 my $MIN_FREEBAYES_CHUNK_SIZE = 1000;
 my $FAKE_READ_LEN = 250;
-my $KEEP_VCF_TAGS = join(',', (map { "^INFO/$_" } qw"TYPE DP RO AO AB"),
+my $KEEP_VCF_TAGS = join(',', (map { "^INFO/$_" } qw"TYPE DP RO AO AB SRF SRR SAF SAR"),
                               (map { "^FORMAT/$_" } qw"GT DP RO AO QR QA GL") );
 my $HET_SYM = 'n';
 my $ZEROCOV_SYM = '-';

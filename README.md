@@ -214,13 +214,23 @@ as `n` in `snps.aligned.fa`.
 ## Looking at variants in detail with `snippy-vcf_report`
 
 If you run Snippy with the `--report` option it will automatically run
-`snippy-vcf_report` and generate a `snps.report.txt` which has a section
-like this for each SNP in `snps.vcf`:
+`snippy-vcf_report` on a MAPQ-filtered copy of `snps.bam` (`-q --mapqual`)
+and generate a `snps.report.txt` containing a summary header, enriched
+per-variant metadata (`RO`, `AO`, `AF`, strand counts, `FILTER`, and
+`snpEff` annotation when present), a column pointer (`v`) marking the
+variant site, and a `samtools tview` alignment for each variant in `snps.vcf`:
 ```
+# snippy-vcf_report 5.9.10
+# VCF: snps.vcf (12 variants)
+# BAM: /tmp/snippy.12345.Q60.bam
+# REF: reference/ref.fa
+# WIDTH: 80
+
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
->LBB_contig000001:10332 snp A=>T DP=7 Q=66.3052 [7]
+>LBB_contig000001:10332 snp A=>T DP=7 RO=0 AO=7 AF=1.00 STRAND=R:0/0,A:3/4 Q=66.3 dnaA missense_variant c.103A>T p.Ile35Phe [7]
 
          10301     10311     10321     10331     10341     10351     10361
+                                        v
 tcttctccgagaagggaatataatttaaaaaaattcttaaataattcccttccctcccgttataaaaattcttcgcttat
 ........................................T.......................................
 ,,,,,,  ,,,,,,,,,,,,,,,,,,,,,t,,,,,,,,,,t,,t,,,,,,,,,,,,,,,,g,,,,,,,g,,,,,,,,,t,
@@ -235,17 +245,20 @@ tcttctccgagaagggaatataatttaaaaaaattcttaaataattcccttccctcccgttataaaaattcttcgcttat
 ```
 
 If you wish to generate this report *after* you have run Snippy, you can
-run it directly:
+run it directly (it accepts plain `.vcf`, bgzipped `.vcf.gz`, and `.bcf`
+files, and note that `--auto` reads the unfiltered `snps.bam`):
 ```
 cd snippydir
-snippy-vcf_report --cpus 8 --auto > snps.report.txt
+snippy-vcf_report --cpus 8 --width 120 --auto > snps.report.txt
 ```
-If you want a HTML version for viewing in a web browser, use the `--html` option:
+If you want a self-contained HTML report (with a searchable summary table,
+colour-coded bases, highlighted variant columns, and anchor links) for
+viewing in a web browser, use the `--html` option:
 ```
 cd snippydir
-snippy-vcf_report --html --cpus 16 --auto > snps.report.html
+snippy-vcf_report --html --cpus 16 --width 120 --auto > snps.report.html
 ```
-It works by running `samtools tview` for each variant, which can be very slow
+It works by running `samtools tview` for each variant, which can be slow
 if you have 1000s of variants. Using `--cpus` as high as possible is recommended.
 
 ## Options
