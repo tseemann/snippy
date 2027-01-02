@@ -50,7 +50,7 @@ my(@Options, $quiet, $check, $force, $outdir, $prefix,
              $bam, $pe1, $pe2, $se, $peil, $ctgs, $asm, $long, $unmapped, $subsample,
              $report, $mapqual, $basequal, $maxsoft, $minqual,
              $mincov, $minfrac, $rgid, $bwaopt, $fbopt, $fastpopt, $targets,
-             $cleanup, $all_files, $sv, $trim);
+             $cleanup, $all_files, $sv, $trim, $trim_explicit);
 setOptions();
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
@@ -352,7 +352,8 @@ $rgid =~ s/[^\w.-]/_/g;
 msg($asm ? "Using sample ID: $rgid" : "Using BAM RG (Read Group) ID: $rgid");
 
 if ($trim && ($long || $asm || $ctgs || $bam)) {
-  wrn("--trim is only supported for Illumina FASTQ reads (--R1/--R2, --se, --peil); skipping trimming");
+  wrn("--trim is only supported for Illumina FASTQ reads (--R1/--R2, --se, --peil); skipping trimming")
+    if $trim_explicit;
   $trim = 0;
 }
 
@@ -363,8 +364,8 @@ my $fastp_cpus = $trim ? min(4, max(1, int(($cpus + 3) / 4))) : 0;
 my $bwa_cpus = $trim ? max(1, $cpus - $fastp_cpus) : $cpus;
 my $bwa_cmd;
 if ($trim) {
-  my $fp_in = $pe1  ? "--in1 \Q$reads[0]\E --in2 \Q$reads[1]\E --detect_adapter_for_pe"
-            : $peil ? "--interleaved_in --in1 \Q$reads[0]\E --detect_adapter_for_pe"
+  my $fp_in = $pe1  ? "--in1 \Q$reads[0]\E --in2 \Q$reads[1]\E"
+            : $peil ? "--interleaved_in --in1 \Q$reads[0]\E"
             :         "--in1 \Q$reads[0]\E";
   my $fp_cmd = "fastp --thread $fastp_cpus $fp_in --qualified_quality_phred $basequal"
              . " --cut_tail --cut_mean_quality $basequal --length_required 35"
@@ -1067,7 +1068,7 @@ sub setOptions {
     {OPT=>"mapqual=i",  VAR=>\$mapqual,  DEFAULT=>60,  DESC=>"Minimum read mapping quality to consider"},
     {OPT=>"basequal=i", VAR=>\$basequal, DEFAULT=>13,  DESC=>"Minimum base quality to consider"},
     {OPT=>"maxsoft=i",  VAR=>\$maxsoft,  DEFAULT=>10,  DESC=>"Maximum soft clipping to allow"},
-    {OPT=>"trim!",      VAR=>\$trim,     DEFAULT=>0,   DESC=>"Trim Illumina reads for adapters and quality using fastp"},
+    {OPT=>"trim!",      VAR=>\$trim,     DEFAULT=>1,   DESC=>"Trim Illumina reads for adapters and quality using fastp (use --no-trim to disable)"},
     'CUSTOMISATION',
     {OPT=>"bwaopt=s",   VAR=>\$bwaopt,   DEFAULT=>'',  DESC=>"Extra BWA MEM options, eg. -x pacbio"},
     {OPT=>"fbopt=s",    VAR=>\$fbopt,    DEFAULT=>'',  DESC=>"Extra Freebayes options, eg. --theta 1E-6 --read-snp-limit 2"},
@@ -1077,6 +1078,7 @@ sub setOptions {
   (!@ARGV) && (usage(1));
 
   &GetOptions(map {$_->{OPT}, $_->{VAR}} grep { ref } @Options) || usage(1);
+  $trim_explicit = defined($trim);
 
   # Now setup default values.
   foreach (@Options) {
