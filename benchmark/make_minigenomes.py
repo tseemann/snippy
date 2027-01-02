@@ -40,10 +40,13 @@ def rand_dna(length: int, gc: float, rng: random.Random) -> str:
     return "".join(rng.choices(BASES, weights=weights, k=length))
 
 
-def build_minigenome_specs(seed: int) -> tuple[list[tuple[str, list[tuple[str, str]]]], list[tuple[int, str, int]]]:
-    """Build 5 diverse mini-genomes deterministically from seed."""
+def build_minigenome_specs(
+    seed: int,
+) -> tuple[list[tuple[str, list[tuple[str, str]]]], dict[tuple[str, str], list[tuple[int, str, int]]]]:
+    """Build 6 diverse mini-genomes deterministically from seed."""
     rng = random.Random(seed)
     specs: list[tuple[str, list[tuple[str, str]]]] = []
+    str_loci_map: dict[tuple[str, str], list[tuple[int, str, int]]] = {}
 
     # 1. Low GC (35% GC, e.g. S. aureus / E. faecium-like) + plasmid
     specs.append((
@@ -105,8 +108,58 @@ def build_minigenome_specs(seed: int) -> tuple[list[tuple[str, list[tuple[str, s
         chr_cpx[pos : pos + len(tract)] = tract
         str_loci.append((pos, motif, copies))
     specs.append(("gc50_complex", [("chr1", "".join(chr_cpx))]))
+    str_loci_map[("gc50_complex", "chr1")] = str_loci
 
-    return specs, str_loci
+    # 6. Multi-contig draft-like 50% GC genome (220, 100, 50, 20, 10, 5, 1 kb = 406 kb)
+    #    with 1,000 bp inter-contig repeats and higher density of all variant types
+    draft_sizes = [220_000, 100_000, 50_000, 20_000, 10_000, 5_000, 1_000]
+    draft_seqs = [list(rand_dna(sz, 0.50, rng)) for sz in draft_sizes]
+
+    # Two 1,000 bp inter-contig repeat families shared across contigs (some exact, some ~0.3% diverged)
+    rep_a = rand_dna(1_000, 0.50, rng)
+    rep_b = rand_dna(1_000, 0.50, rng)
+    # rep_a across ctg1 (220k), ctg2 (100k), ctg3 (50k), ctg4 (20k)
+    for cidx, offset, diverge in ((0, 40_000, 0), (1, 30_000, 0), (2, 18_000, 3), (3, 7_000, 3)):
+        unit = list(rep_a)
+        for _ in range(diverge):
+            idx = rng.randrange(len(unit))
+            unit[idx] = rng.choice(ALT_BASES[unit[idx]])
+        draft_seqs[cidx][offset : offset + len(unit)] = unit
+    # rep_b across ctg1 (220k), ctg2 (100k), ctg5 (10k), ctg6 (5k)
+    for cidx, offset, diverge in ((0, 150_000, 0), (1, 70_000, 3), (4, 4_000, 0), (5, 2_000, 3)):
+        unit = list(rep_b)
+        for _ in range(diverge):
+            idx = rng.randrange(len(unit))
+            unit[idx] = rng.choice(ALT_BASES[unit[idx]])
+        draft_seqs[cidx][offset : offset + len(unit)] = unit
+
+    # Plant STR loci on ctg1 (15 loci) and ctg2 (10 loci)
+    for cidx, count, step in ((0, 15, 13_000), (1, 10, 8_500)):
+        c_loci: list[tuple[int, str, int]] = []
+        for i in range(count):
+            pos = 5_000 + i * step
+            # Avoid overlapping the 1 kb repeats
+            if cidx == 0 and (39_500 <= pos <= 41_500 or 149_500 <= pos <= 151_500):
+                pos += 3_000
+            if cidx == 1 and (29_500 <= pos <= 31_500 or 69_500 <= pos <= 71_500):
+                pos += 3_000
+            motif_len = rng.choice((3, 4, 5, 6))
+            while True:
+                motif = rand_dna(motif_len, 0.50, rng)
+                if len(set(motif)) >= 2:
+                    break
+            copies = rng.randint(4, 6)
+            tract = list(motif * copies)
+            draft_seqs[cidx][pos : pos + len(tract)] = tract
+            c_loci.append((pos, motif, copies))
+        str_loci_map[("gc50_draft", f"ctg{cidx + 1}")] = c_loci
+
+    specs.append((
+        "gc50_draft",
+        [(f"ctg{i + 1}", "".join(s)) for i, s in enumerate(draft_seqs)],
+    ))
+
+    return specs, str_loci_map
 
 
 def mutate_contig(
@@ -117,15 +170,17 @@ def mutate_contig(
     min_spacing: int,
     rng: random.Random,
     str_loci: list[tuple[int, str, int]] | None = None,
-    add_complex: bool = False,
+    complex_count: int = 0,
 ) -> tuple[str, list[tuple[str, int, str, str, str]]]:
     """Introduce non-overlapping SNPs, multi-size indels, and optional STRs/complex variants on one contig."""
     n = len(seq)
     occupied = bytearray(n)
     events: list[tuple[int, int, str, str]] = []  # (0-based pos, ref_len, alt, category)
+    snp_margin = min(500, max(100, n // 10))
 
-    # 0. Planted STR expansions/contractions + MNPs + complex delins (gc50_complex)
+    # 0. Planted STR expansions/contractions + MNPs + complex delins
     if str_loci:
+        n_exp = int(round(len(str_loci) * 0.7))
         for i, (spos, motif, copies) in enumerate(str_loci):
             tract_len = len(motif) * copies
             pad_s = max(0, spos - min_spacing)
@@ -134,7 +189,7 @@ def mutate_contig(
                 continue
             for p in range(pad_s, pad_e):
                 occupied[p] = 1
-            if i < 14:
+            if i < n_exp:
                 # Expansion: +1 to +3 repeat units (anchor at spos-1)
                 delta = rng.randint(1, 3)
                 ins_seq = motif * delta
@@ -147,15 +202,15 @@ def mutate_contig(
                 anc = seq[spos - 1]
                 events.append((spos - 1, 1 + del_len, anc, "small_indel"))
 
-    if add_complex:
-        # 10 MNPs (2-4 bp) + 10 unequal-length complex substitutions (delins)
+    if complex_count > 0 and n > 2 * snp_margin + 20:
+        # complex_count MNPs (2-4 bp) + complex_count unequal-length complex substitutions (delins)
         for kind in ("mnp", "delins"):
             placed = 0
             attempts = 0
-            while placed < 10 and attempts < 500:
+            while placed < complex_count and attempts < max(500, complex_count * 50):
                 attempts += 1
                 ref_len = rng.randint(2, 4) if kind == "mnp" else rng.randint(3, 6)
-                pos = rng.randint(500, n - 500 - ref_len)
+                pos = rng.randint(snp_margin, n - snp_margin - ref_len)
                 pad_s = max(0, pos - min_spacing)
                 pad_e = min(n, pos + ref_len + min_spacing)
                 if any(occupied[pad_s:pad_e]):
@@ -178,16 +233,17 @@ def mutate_contig(
                 placed += 1
 
     # 1. Multi-size indels (half DEL, half INS across the 4 size buckets)
-    n_indels = max(4, int(round(n * indel_rate)))
+    n_indels = max(1 if n < 5_000 else 4, int(round(n * indel_rate)))
+    buckets = INDEL_BUCKETS if n >= 5_000 else [b for b in INDEL_BUCKETS if b[0] == "small_indel"]
     placed = 0
     attempts = 0
     while placed < n_indels and attempts < n_indels * 50:
         attempts += 1
-        cat, lo, hi = INDEL_BUCKETS[placed % len(INDEL_BUCKETS)]
+        cat, lo, hi = buckets[placed % len(buckets)]
         length = rng.randint(lo, hi)
-        is_ins = (placed // len(INDEL_BUCKETS)) % 2 == 0
+        is_ins = (placed // len(buckets)) % 2 == 0
         ref_len = 1 if is_ins else length + 1
-        margin = max(600, hi + 100)
+        margin = min(600, max(100, hi + 100)) if n < 5_000 else max(600, hi + 100)
         if n <= 2 * margin + ref_len:
             break
         pos = rng.randint(margin, n - margin - ref_len)
@@ -213,7 +269,9 @@ def mutate_contig(
     attempts = 0
     while placed < n_snps and attempts < max(200, n_snps * 25):
         attempts += 1
-        pos = rng.randint(500, n - 500)
+        if n <= 2 * snp_margin + 1:
+            break
+        pos = rng.randint(snp_margin, n - snp_margin)
         pad_s = max(0, pos - min_spacing)
         pad_e = min(n, pos + 1 + min_spacing)
         if any(occupied[pad_s:pad_e]):
@@ -283,7 +341,7 @@ def main() -> None:
     args = ap.parse_args()
 
     args.outdir.mkdir(parents=True, exist_ok=True)
-    specs, str_loci = build_minigenome_specs(args.seed)
+    specs, str_loci_map = build_minigenome_specs(args.seed)
 
     for idx, (gname, contigs) in enumerate(specs):
         gdir = args.outdir / gname
@@ -298,16 +356,24 @@ def main() -> None:
         mut_contigs: list[tuple[str, str]] = []
         all_recs: list[tuple[str, int, str, str, str]] = []
         for chrom, seq in contigs:
-            is_cpx = (gname == "gc50_complex" and chrom == "chr1")
+            is_draft = (gname == "gc50_draft")
+            snp_r = args.snp_rate * 3.0 if is_draft else args.snp_rate
+            indel_r = args.indel_rate * 3.0 if is_draft else args.indel_rate
+            spacing = min(args.min_spacing, 25) if is_draft else args.min_spacing
+            cpx_n = 0
+            if gname == "gc50_complex" and chrom == "chr1":
+                cpx_n = 10
+            elif is_draft and len(seq) >= 10_000:
+                cpx_n = max(2, int(round(len(seq) / 15_000)))
             mseq, recs = mutate_contig(
                 chrom,
                 seq,
-                args.snp_rate,
-                args.indel_rate,
-                args.min_spacing,
+                snp_r,
+                indel_r,
+                spacing,
                 rng,
-                str_loci=str_loci if is_cpx else None,
-                add_complex=is_cpx,
+                str_loci=str_loci_map.get((gname, chrom)),
+                complex_count=cpx_n,
             )
             mut_contigs.append((chrom, mseq))
             all_recs.extend(recs)

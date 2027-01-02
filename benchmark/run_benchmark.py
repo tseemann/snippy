@@ -612,7 +612,7 @@ def main() -> None:
 
     # 1. Generate reproducible mini-genomes
     genomes_dir = work_dir / "genomes"
-    if args.force or not (genomes_dir / "gc50_complex" / "truth.vcf.gz").exists():
+    if args.force or not (genomes_dir / "gc50_draft" / "truth.vcf.gz").exists():
         run(
             [
                 "python3",

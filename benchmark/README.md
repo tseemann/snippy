@@ -9,9 +9,9 @@ Reproducible benchmark comparing variant calling accuracy (**TP, FP, FN, Precisi
 5. **`snvphyl`** — SNVPhyl (`SMALT` + `FreeBayes` & `bcftools` consensus + `MUMmer` repeat masking, isolated conda env `snvphyl`)
 6. **`bcftools`** — Vanilla `bwa mem` + `samtools markdup` + `bcftools mpileup | bcftools call --ploidy 1 -mv` (`QUAL>=30 && FMT/DP>=10`)
 
-## Mini-Genome Suite (5 Mini-Genomes, 2,372 Truth Variants)
+## Mini-Genome Suite (6 Mini-Genomes)
 
-`make_minigenomes.py` generates 5 deterministic synthetic microbial mini-genomes from `--seed`:
+`make_minigenomes.py` generates 6 deterministic synthetic microbial mini-genomes from `--seed`:
 
 | Mini-genome | Composition | Size |
 |---|---|---|
@@ -20,6 +20,7 @@ Reproducible benchmark comparing variant calling accuracy (**TP, FP, FN, Precisi
 | `gc65_high` | 65% GC chromosome + 63% GC plasmid | 200 kb + 20 kb |
 | `gc50_repeats` | 50% GC chromosome with 5× 1.2 kb IS-like repeats + homopolymers | 200 kb |
 | `gc50_complex` | 50% GC chromosome with 20 planted 3–6 bp STR loci (14 expansions, 6 contractions), 10 MNPs, and 10 unequal-length complex delins | 200 kb |
+| `gc50_draft` | 7-contig 50% GC draft assembly (`220, 100, 50, 20, 10, 5, 1 kb`) with two 1 kb inter-contig repeat families shared across contigs and 3× variant density across SNPs, multi-size indels, STRs, MNPs, and complex delins | 406 kb (7 contigs) |
 
 Known variants are injected at a single rate (`--snp-rate 0.002`, `--indel-rate 0.0002`), with indels evenly distributed across 4 size classes (`1–5 bp`, `6–20 bp`, `30–100 bp`, `101–250 bp`, half deletions and half insertions).
 
