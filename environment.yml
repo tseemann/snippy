@@ -17,5 +17,6 @@ dependencies:
   - any2fasta >=1.0
   - samclip >=1.0
   - seqtk >=1.4
+  - fastp >=0.23
   - iqtree >=3.0
   - parallel >=20240101

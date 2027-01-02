@@ -49,8 +49,8 @@ my(@Options, $quiet, $check, $force, $outdir, $prefix,
              $reference, $cpus, $tmpdir, $ram,
              $bam, $pe1, $pe2, $se, $peil, $ctgs, $asm, $long, $unmapped, $subsample,
              $report, $mapqual, $basequal, $maxsoft, $minqual,
-             $mincov, $minfrac, $rgid, $bwaopt, $fbopt, $targets,
-             $cleanup, $all_files, $sv);
+             $mincov, $minfrac, $rgid, $bwaopt, $fbopt, $fastpopt, $targets,
+             $cleanup, $all_files, $sv, $trim);
 setOptions();
 
 # . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . 
@@ -70,7 +70,7 @@ $ENV{PATH} = "$BINDIR:".$ENV{'PATH'};
 # check for needed exes
 
 my @req_exe = qw(bwa minimap2 paftools.js bcftools samtools java snpEff samclip seqtk
-                 parallel freebayes freebayes-parallel fasta_generate_regions.py
+                 fastp parallel freebayes freebayes-parallel fasta_generate_regions.py
                  delly vcfstreamsort vcfuniq vcffirstheader gzip
                  snippy-vcf_to_tab snippy-vcf_report snippy-fasta_to_bed);
 for my $exe (@req_exe) {
@@ -100,6 +100,7 @@ parse_version( 'freebayes --version',  '1.1', qr/\sv(\d+\.\d+\.\d+)/ms   );
 parse_version( 'snpEff -version',      '4.3', qr/(\d+\.\d+)/ms           );
 parse_version( 'bwa',               '0.7.12', qr/Version:\s+(\d+\.\d+\.\d+)/ms );
 parse_version( 'delly --version',      '2.0', qr/Delly version:\s+v?(\d+\.\d+)/ms );
+parse_version( 'fastp --version',     '0.23', qr/fastp\s+(\d+\.\d+)/ms   );
 
 # quit now if --check was provided
 if ($check) {
@@ -350,8 +351,30 @@ unless ($rgid) {
 $rgid =~ s/[^\w.-]/_/g;
 msg($asm ? "Using sample ID: $rgid" : "Using BAM RG (Read Group) ID: $rgid");
 
+if ($trim && ($long || $asm || $ctgs || $bam)) {
+  wrn("--trim is only supported for Illumina FASTQ reads (--R1/--R2, --se, --peil); skipping trimming");
+  $trim = 0;
+}
+
 $bwaopt .= qq{ -Y -M -R '\@RG\\tID:$rgid\\tSM:$rgid'};
-$bwaopt .= ' -p' if $peil;
+$bwaopt .= ' -p' if $peil || ($trim && $pe1);
+
+my $fastp_cpus = $trim ? min(4, max(1, int(($cpus + 3) / 4))) : 0;
+my $bwa_cpus = $trim ? max(1, $cpus - $fastp_cpus) : $cpus;
+my $bwa_cmd;
+if ($trim) {
+  my $fp_in = $pe1  ? "--in1 \Q$reads[0]\E --in2 \Q$reads[1]\E --detect_adapter_for_pe"
+            : $peil ? "--interleaved_in --in1 \Q$reads[0]\E --detect_adapter_for_pe"
+            :         "--in1 \Q$reads[0]\E";
+  my $fp_cmd = "fastp --thread $fastp_cpus $fp_in --qualified_quality_phred $basequal"
+             . " --cut_tail --cut_mean_quality $basequal --length_required 35"
+             . " --json $prefix.fastp.json --html /dev/null --stdout"
+             . ($fastpopt ? " $fastpopt" : "");
+  $bwa_cmd = "$fp_cmd | bwa mem $bwaopt -t $bwa_cpus $refdir/ref.fa -";
+}
+else {
+  $bwa_cmd = "bwa mem $bwaopt -t $cpus $refdir/ref.fa " . join(' ', map { "\Q$_\E" } @reads);
+}
 
 # -@ = _additional_ CPUs: https://github.com/tseemann/snippy/issues/276
 # samtools sort is a pipeline barrier, so sort/markdup/depth can use all $cpus
@@ -424,7 +447,7 @@ my @bam_cmd = (
     : $long
       ? "minimap2 -ax lr:hq -Y --secondary=no -R '\@RG\\tID:$rgid\\tSM:$rgid' -t $cpus $refdir/ref.fa \Q$reads[0]\E"
         ." | samtools sort $sort_temp $sam_cpus $sort_ram $bam_fmt --write-index -o $prefix.bam##idx##$prefix.bam.bai -"
-      : ($bam ? "samtools addreplacerg $sam_cpus --reference $refdir/ref.fa -w -r 'ID:$rgid\\tSM:$rgid' -u \Q$bam\E" : "bwa mem $bwaopt -t $cpus $refdir/ref.fa ".join(' ', map { "\Q$_\E" } @reads))
+      : ($bam ? "samtools addreplacerg $sam_cpus --reference $refdir/ref.fa -w -r 'ID:$rgid\\tSM:$rgid' -u \Q$bam\E" : $bwa_cmd)
         .($ctgs ? " | samtools sort $sortopt --write-index -o $prefix.bam##idx##$prefix.bam.bai -"
                 : ($bam ? " | samtools sort -n $sortopt_u" : "")
                  ." | samtools fixmate -m -u - -"
@@ -848,7 +871,7 @@ msg("Identified $num_var variants.");
 
 unless ($all_files) {
   my @extra = map { "$prefix$_" }
-    qw(.txt .csv .vcf.gz .vcf.gz.csi .html .gff .bed .consensus.fa .aligned.fa.bed .subs.vcf .consensus.subs.fa .filt.vcf);
+    qw(.txt .csv .vcf.gz .vcf.gz.csi .html .gff .bed .consensus.fa .aligned.fa.bed .subs.vcf .consensus.subs.fa .filt.vcf .fastp.json);
   for my $file (@extra) {
     if (-e $file) {
       msg("Deleting: $file");
@@ -961,6 +984,12 @@ sub msg {
 
 #----------------------------------------------------------------------
 
+sub wrn {
+  msg("WARNING:", @_);
+}
+
+#----------------------------------------------------------------------
+
 sub err {
   $quiet=0;
   msg(@_);
@@ -1027,7 +1056,7 @@ sub setOptions {
     {OPT=>"prefix=s",  VAR=>\$prefix, DEFAULT=>'snps',  DESC=>"Prefix for output files"},
     {OPT=>"report!",  VAR=>\$report, DEFAULT=>0,  DESC=>"Produce report with visual alignment per variant"},
     {OPT=>"cleanup!",  VAR=>\$cleanup, DEFAULT=>0,  DESC=>"Remove most files not needed for snippy-core (inc. BAMs!)"},
-    {OPT=>"all-files!", VAR=>\$all_files, DEFAULT=>0, DESC=>"Keep extra output files (.txt .csv .html .gff .bed .consensus*.fa .subs.vcf .filt.vcf .vcf.gz* .aligned.fa.bed)"},
+    {OPT=>"all-files!", VAR=>\$all_files, DEFAULT=>0, DESC=>"Keep extra output files (.txt .csv .html .gff .bed .consensus*.fa .subs.vcf .filt.vcf .vcf.gz* .aligned.fa.bed .fastp.json)"},
     {OPT=>"sv!",        VAR=>\$sv,        DEFAULT=>1, DESC=>"Call large indels/SVs with delly (use --nosv to disable)"},
     {OPT=>"rgid=s", VAR=>\$rgid, DEFAULT=>'',  DESC=>"Use this \@RG ID: in the BAM header"},
     {OPT=>"unmapped!",  VAR=>\$unmapped, DEFAULT=>0,  DESC=>"Keep unmapped reads in BAM and write FASTQ"},
@@ -1038,8 +1067,11 @@ sub setOptions {
     {OPT=>"mapqual=i",  VAR=>\$mapqual,  DEFAULT=>60,  DESC=>"Minimum read mapping quality to consider"},
     {OPT=>"basequal=i", VAR=>\$basequal, DEFAULT=>13,  DESC=>"Minimum base quality to consider"},
     {OPT=>"maxsoft=i",  VAR=>\$maxsoft,  DEFAULT=>10,  DESC=>"Maximum soft clipping to allow"},
+    {OPT=>"trim!",      VAR=>\$trim,     DEFAULT=>0,   DESC=>"Trim Illumina reads for adapters and quality using fastp"},
+    'CUSTOMISATION',
     {OPT=>"bwaopt=s",   VAR=>\$bwaopt,   DEFAULT=>'',  DESC=>"Extra BWA MEM options, eg. -x pacbio"},
     {OPT=>"fbopt=s",    VAR=>\$fbopt,    DEFAULT=>'',  DESC=>"Extra Freebayes options, eg. --theta 1E-6 --read-snp-limit 2"},
+    {OPT=>"fastpopt=s", VAR=>\$fastpopt, DEFAULT=>'',  DESC=>"Extra fastp options, eg. --length_required 50"},
   );
 
   (!@ARGV) && (usage(1));

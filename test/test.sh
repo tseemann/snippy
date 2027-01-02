@@ -393,6 +393,33 @@ teardown_file() {
   [ -s "$TEST_TMP/pe_opts/snps.report.txt" ]
 }
 
+@test "snippy --trim streams fastp into bwa, handles --fastpopt, --all-files, and non-Illumina warn" {
+  # PE --trim (default: snps.fastp.json is cleaned up)
+  run snippy --cpus "$CPUS" --ram 2 --force --nosv --trim \
+    --outdir "$TEST_TMP/pe_trim" --ref "$REF_FA" \
+    --R1 "$TEST_TMP/R1.fq" --R2 "$TEST_TMP/R2.fq"
+  [ "$status" -eq 0 ]
+  [ -s "$TEST_TMP/pe_trim/snps.vcf" ]
+  [ ! -e "$TEST_TMP/pe_trim/snps.fastp.json" ]
+  [ "$(awk 'NR>1 && $3=="snp"' "$TEST_TMP/pe_trim/snps.tab" | wc -l)" -ge 10 ]
+
+  # SE --trim --all-files --fastpopt (keeps snps.fastp.json)
+  run snippy --cpus "$CPUS" --ram 2 --force --trim --all-files --fastpopt "--length_required 40" \
+    --outdir "$TEST_TMP/se_trim" --ref "$REF_FA" \
+    --se "$TEST_TMP/R1.fq"
+  [ "$status" -eq 0 ]
+  [ -s "$TEST_TMP/se_trim/snps.vcf" ]
+  [ -s "$TEST_TMP/se_trim/snps.fastp.json" ]
+
+  # Non-Illumina (--asm) with --trim warns and skips cleanly
+  run snippy --cpus "$CPUS" --ram 2 --force --trim \
+    --outdir "$TEST_TMP/asm_trim" --ref "$REF_FA" \
+    --asm "$TEST_TMP/mut.fa"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"WARNING:"*"--trim"* ]]
+  [ ! -e "$TEST_TMP/asm_trim/snps.fastp.json" ]
+}
+
 # =====================================================================
 # 5. snippy-core: mixed modes, --fuzzy, --mask, --mask auto, --complex
 # =====================================================================

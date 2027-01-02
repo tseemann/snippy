@@ -17,6 +17,7 @@ dependencies:
   - any2fasta >=1.0
   - samclip >=1.0
   - seqtk >=1.4
+  - fastp >=0.23
   - bedtools >=2.31
   - parallel >=20240101
   - perl >=5.26

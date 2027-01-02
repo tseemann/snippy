@@ -123,6 +123,7 @@ Extension | Description
 `.aligned.fa.bed` | BED mask of low/zero coverage and heterozygous sites used for consensus
 `.vcf.gz` | Compressed .vcf file via [BGZIP](http://blastedbio.blogspot.com.au/2011/11/bgzf-blocked-bigger-better-gzip.html)
 `.vcf.gz.csi` | Index for the .vcf.gz via `bcftools index`
+`.fastp.json` | JSON trimming report from `fastp` (when `--trim` is used)
 
 ### Up to v3.x only
 
@@ -259,6 +260,8 @@ Option | Default | Description
 `--minfrac` | `0.9` | Minimum base-quality-weighted allele fraction `QA/(QA+QR)` for both SNPs and indels (`0` = OFF).
 `--minqual` | `30` | Minimum VCF variant call quality (`QUAL` column).
 `--nosv` | OFF | Disables large-indel and structural variant calling with `delly` (skips `snps.sv.vcf` and large-indel merging).
+`--trim` | OFF | Trim Illumina reads (`--R1`/`--R2`, `--se`, `--peil`) for adapters and low-quality tails using `fastp` (using `--basequal` for quality trimming) streamed directly into `bwa mem`.
+`--fastpopt` | `''` | Extra options to pass to `fastp` when `--trim` is enabled.
 
 
 # Core SNP phylogeny
