@@ -484,7 +484,7 @@ def run_snvphyl(ref_fa: Path, r1: Path, r2: Path | None, outdir: Path, cpus: int
     if repeats_bed.exists() and repeats_bed.stat().st_size > 0:
         masked_vcf = outdir / "snvphyl.masked.vcf"
         elapsed += run(
-            f"bcftools view -T '^'{repeats_bed} '{out_vcf}' -O v -o '{masked_vcf}'",
+            f"bcftools view -T '^{repeats_bed}' '{out_vcf}' -O v -o '{masked_vcf}'",
             env=env,
             cwd=outdir,
             log_file=log_file,
@@ -543,7 +543,7 @@ def evaluate_vcfeval(
 
 
 def filter_call_vcf_by_category(call_gz: Path, category: str, out_gz: Path) -> Path:
-    """Split caller VCF into snp / small_indel (1-20bp) / large_indel (>=21bp) for stratified eval."""
+    """Split caller VCF into snp / small_indel (<=25bp) / large_indel (>25bp) for stratified eval."""
     if category == "all":
         return call_gz
     if category == "snp":

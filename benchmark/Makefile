@@ -36,7 +36,7 @@ help:
 	@echo "  INDEL_RATE=$(INDEL_RATE)  Planted indel rate per bp"
 	@echo "  DATASETS=$(DATASETS)"
 	@echo "  CALLERS=$(CALLERS)"
-	@echo "  ENVS_DIR=$(ENVS_DIR)      Directory for isolated conda/mamba envs"
+	@echo "  ENVS_DIR=$(ENVS_DIR)       Directory for isolated conda/mamba envs"
 	@echo "  MAMBA=$(MAMBA)"
 
 all:
